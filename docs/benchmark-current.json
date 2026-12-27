@@ -1,0 +1,54 @@
+{
+  "environment": {
+    "node": "v24.11.1",
+    "platform": "win32",
+    "mongo": "8.2.6"
+  },
+  "syntheticAdded": {
+    "buildings": 10,
+    "floors": 40,
+    "rooms": 120,
+    "faculty": 300,
+    "students": 6000,
+    "groups": 240,
+    "weeklyMeetings": 2400,
+    "attendance": 60000,
+    "bookings": 600,
+    "blocks": 20
+  },
+  "samples": 10,
+  "timings": {
+    "availability": {
+      "medianMs": 21.31,
+      "p95Ms": 44.08
+    },
+    "adminWeek": {
+      "medianMs": 204.85,
+      "p95Ms": 255.52
+    },
+    "dashboard": {
+      "medianMs": 24.64,
+      "p95Ms": 29.43
+    },
+    "globalSearch": {
+      "medianMs": 50.89,
+      "p95Ms": 82.42
+    },
+    "allocation20": {
+      "medianMs": 47.35,
+      "p95Ms": 61.25
+    },
+    "extraOptions": {
+      "medianMs": 78.68,
+      "p95Ms": 92.68
+    },
+    "repair": {
+      "medianMs": 147.84,
+      "p95Ms": 170.02
+    },
+    "twoParallelBookingRequests": {
+      "medianMs": 77.38,
+      "p95Ms": 93.18
+    }
+  }
+}

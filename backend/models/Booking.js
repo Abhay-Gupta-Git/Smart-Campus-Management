@@ -10,6 +10,8 @@ const bookingSchema = new mongoose.Schema(
     date: { type: String, required: true },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
+    requirements:mongoose.Schema.Types.Mixed,
+    previousSlots:[{room:{type:mongoose.Schema.Types.ObjectId,ref:"Room"},date:String,startTime:String,endTime:String,changedAt:Date}],
     purpose: { type: String, required: true },
     status: {
       type: String,

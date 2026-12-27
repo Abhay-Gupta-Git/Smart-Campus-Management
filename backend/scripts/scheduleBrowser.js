@@ -9,6 +9,8 @@ module.exports=async function browser(t,dir,host,origin,users) {
   const dist=path.resolve(__dirname,"../../frontend/dist");
   const output=path.resolve(__dirname,"../../docs/screenshots");
   fs.mkdirSync(output,{recursive:true});
+  const entry=fs.readdirSync(path.join(dist,"assets")).find(name=>/^index-.*\.js$/.test(name));
+  assert.ok(entry&&fs.readFileSync(path.join(dist,"assets",entry),"utf8").includes("http://localhost:5000/api"),"Build with the default local API URL");
   const password=crypto.randomBytes(18).toString("hex");
   const hashed=await require("../utils/password").hashPassword(password,5);
   await require("../models/User").updateMany({_id:{$in:users.map(u=>u.id)}},{$set:{password:hashed}});
@@ -59,7 +61,7 @@ module.exports=async function browser(t,dir,host,origin,users) {
       await click(".menu-toggle");
       await delay(300);
     }
-    const item="[...document.querySelectorAll('.navitem')].find(x=>x.textContent.trim()==='"+label+"')";
+    const item="[...document.querySelectorAll('.navitem')].find(x=>x.getAttribute('aria-label')==='"+label+"')";
     await until("!!"+item);
     await evaluate(item+".click()");
     await delay(350);
@@ -91,10 +93,20 @@ module.exports=async function browser(t,dir,host,origin,users) {
     await send("Page.reload");
     await delay(500);
     await until("!!document.querySelector('input[name=email]')");
+    if(user.role==="admin")await shot("sign-in");
     await fill("input[name=email]",user.email);
     await fill("input[name=password]",password);
     await evaluate("document.querySelector('input[name=password]').form.requestSubmit()");
     await until("!!document.querySelector('.navitem')");
+    await page("Overview");
+    await shot(user.role+"-overview");
+    if(user.role==="admin"){
+      for(const label of ["Activity history","Analytics","Students","Faculty","Technicians","Attendance","Room bookings","Room recommendations","Notices","Complaints"]){
+        await page(label);
+        await until("!!document.querySelector('.pageheading h1')");
+        await shot("admin-"+label.toLowerCase().replaceAll(" ","-"));
+      }
+    }
     if(user.role!=="technician"){
       await page("Classes");
       await until("!!document.querySelector('.sch-week')");
@@ -108,6 +120,14 @@ module.exports=async function browser(t,dir,host,origin,users) {
         await evaluate("(()=>{const el=document.querySelector('textarea[aria-label]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,el.value+'CS,Browser,1@test.edu,Wednesday,15:00,16:00,20,Classroom,Internet,,2@test.edu');el.dispatchEvent(new Event('input',{bubbles:true}))})()");
         await press("Save new draft");
         await until("document.querySelector('details.sch').innerText.includes('loaded')");
+        await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('What-if lab')).click()");
+        await until("document.querySelector('[aria-label=\"Simulated room\"]').options.length>1");
+        await choose('[aria-label="Change to simulate"]',"Raise minimum group size");
+        await press("Run simulation");
+        await until("document.body.innerText.includes('Hypothetical inventory')");
+        await evaluate("document.querySelector('[aria-label=\"Change to simulate\"]').scrollIntoView({block:'center'})");
+        await shot("what-if");
+        await evaluate("[...document.querySelectorAll('summary')].find(s=>s.textContent.includes('What-if lab')).click()");
         await press("Preview allocations");
         await until("document.querySelector('details.sch').innerText.includes('1 ready')");
         await evaluate("document.querySelector('details.sch').scrollIntoView()");
@@ -117,8 +137,10 @@ module.exports=async function browser(t,dir,host,origin,users) {
         await fill(".sch input[type=date]","2030-01-29");
         await until("document.querySelector('.sch-week strong').textContent.includes('29 Jan')");
         await until("!!document.querySelector('.sch-week article.weekly button')");
-        await click(".sch-week article.weekly button");
-        await choose("section.sch fieldset select","next seven days");
+        await evaluate("document.querySelector('.sch-week article.weekly').dispatchEvent(new DragEvent('dragstart',{dataTransfer:window.dragData=new DataTransfer(),bubbles:true}))");
+        await until("!!document.querySelector('.drop-day')");
+        await evaluate("document.querySelector('.drop-day').dispatchEvent(new DragEvent('drop',{dataTransfer:window.dragData,bubbles:true,cancelable:true}))");
+        await until("document.querySelector('section.sch fieldset').innerText.includes('2030-01-30')");
         await press("Find slots");
         await until("document.querySelector('section.sch fieldset').innerText.includes('Confirm 2030-01-30')");
         await evaluate("document.querySelector('section.sch fieldset').scrollIntoView({block:'center'})");
@@ -144,7 +166,7 @@ module.exports=async function browser(t,dir,host,origin,users) {
     await evaluate("[...document.querySelectorAll('.sch-scale button')].find(b=>b.textContent==='08:00').click()");
     await until("document.querySelectorAll('.sch-card').length>=3");
     await fill(".sch input[type=time]","07:30");
-    await until("document.querySelectorAll('.sch-card').length>=6");
+    await until("document.querySelectorAll('.sch-card').length>=7");
     if(mobile){
       await click(".sch-filters summary");
       await fill(".sch-filters input[placeholder='Find a room']","Studio");
@@ -153,6 +175,16 @@ module.exports=async function browser(t,dir,host,origin,users) {
       await click(".sch-filters summary");
     }
     await shot(user.role+"-rooms");
+    if(user.role==="admin"){
+      for(const width of [360,390,768,1024,1440,1920]){
+        await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width<760});
+        await delay(200);
+        const excess=await evaluate("document.documentElement.scrollWidth-innerWidth");
+        console.log("Room board",width,"overflow",excess);
+        if(width===360||width===768)await shot("explorer-"+width);
+      }
+      await send("Emulation.setDeviceMetricsOverride",{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+    }
     await click(".sch-card");
     await until("!!document.querySelector('.sch-shade aside')");
     if(user.role==="admin")await shot("room-detail");
@@ -166,7 +198,7 @@ module.exports=async function browser(t,dir,host,origin,users) {
       for(const [name,value] of Object.entries({name:"Studio",building:"West",floor:"1",capacity:"48",facilities:"Audio, Projector",opens:"08:00",closes:"19:00"}))
         await fill(".modal input[name="+name+"]",value);
       await click(".modal .modal-actions .primary");
-      await until("document.querySelectorAll('.sch-card').length===7");
+      await until("document.querySelectorAll('.sch-card').length===8");
       await click("details.sch > summary");
       await until("document.querySelector('select[name=room]').textContent.includes('Studio')");
       await choose("select[name=room]","Studio");

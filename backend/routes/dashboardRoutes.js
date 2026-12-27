@@ -112,7 +112,7 @@ async function getAdminDashboard(req, res) {
     User.countDocuments({ role: "faculty" }),
     User.countDocuments({ role: "technician" }),
     Room.countDocuments(),
-    Room.distinct("building").then((items) => items.length),
+    Promise.all([Room.distinct("building"),require("../models/Building").distinct("name",{archived:false})]).then(items=>new Set(items.flat().map(v=>v.toLowerCase())).size),
     Booking.countDocuments(),
     Booking.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
     Notice.countDocuments(),

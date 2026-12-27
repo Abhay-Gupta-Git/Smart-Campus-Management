@@ -59,6 +59,10 @@ const resourceEndpoints = {
   "Activity history": "/activity",
 };
 
+import {Buildings,ReservationRepair} from "./Operations";
+import {useCampus} from "./useCampus";
+import Demand from "./Demand";
+import Roster from "./Roster";
 import CampusSearch from "./CampusSearch";
 import {Today,Board,Calendar as ScheduleCalendar} from "./Schedule";
 import Allocation from "./Allocation";
@@ -253,11 +257,15 @@ function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("campusos-sidebar") === "collapsed");
   const [token, setToken] = useState(localStorage.getItem("token") || "");
+  useCampus(API_URL,token);
   const [user, setUser] = useState(null);
   const [sessionReady, setSessionReady] = useState(
     !localStorage.getItem("token"),
   );
   const [page, setPage] = useState("Overview");
+  const [sites,setSites]=useState([]);
+  const routeReady=useRef(false);
+  useEffect(()=>{window.scrollTo({top:0,behavior:"instant"});},[page]);
   const [dashboard, setDashboard] = useState({});
   const [dashboardError, setDashboardError] = useState("");
   const [isDashboardLoading, setIsDashboardLoading] = useState(true);
@@ -333,6 +341,16 @@ function App() {
   }, []);
   const scheduleApi = useCallback((path,options)=>requestApi(path,token,options),[token]);
   const [revision,updateSchedule] = useState(0);
+  useEffect(()=>{
+    function invalidate(){
+      if(page==="Classrooms")updateSchedule(n=>n+1);
+      if(["Classes","Room bookings","Complaints"].includes(page))loadRecords(page);
+    }
+    function attendance(){if(page==="Attendance")loadRecords(page);}
+    window.addEventListener("campus-schedule",invalidate);
+    window.addEventListener("campus-attendance",attendance);
+    return ()=>{window.removeEventListener("campus-schedule",invalidate);window.removeEventListener("campus-attendance",attendance);};
+  },[page,listQuery,token]);
   function refreshSchedule(){updateSchedule(n=>n+1);loadRecords(page);}
   const refreshDashboard = useCallback(async ({ afterMutation = false } = {}) => {
     if (!token) return;
@@ -381,6 +399,29 @@ function App() {
     setSearchText("");
     setPage(nextPage);
   }, []);
+  useEffect(()=>{
+    if(!user?.role){routeReady.current=false;return;}
+    const follow=()=>{
+      const target=allowedFor(user.role).find(p=>encodeURIComponent(p)===location.hash.slice(1))||"Overview";
+      setIsModalOpen(false);setEditingRecord(null);setCommandOpen(false);navigateToPage(target);
+    };
+    if(!routeReady.current)follow();
+    routeReady.current=true;
+    window.addEventListener("popstate",follow);
+    return ()=>window.removeEventListener("popstate",follow);
+  },[user?.role,navigateToPage]);
+  useEffect(()=>{
+    if(!user?.role || !allowedFor(user.role).includes(page))return;
+    const next="#"+encodeURIComponent(page);
+    if(location.hash!==next)
+      history.pushState(null,"",next);
+  },[page]);
+  useEffect(()=>{
+    if(!token||page!=="Classrooms")return;
+    const controller=new AbortController();
+    scheduleApi("/rooms/buildings",{signal:controller.signal}).then(data=>setSites(data.buildings)).catch(e=>{if(!controller.signal.aborted)setErrorMessage(e.message);});
+    return ()=>controller.abort();
+  },[page,token,revision,scheduleApi]);
   const navigateToFilteredPage = useCallback((nextPage, query) => {
     setAnalyticsReturn(true);
     setNotificationTarget(null);
@@ -649,7 +690,7 @@ function App() {
       />
 
       <main className="main">
-        <TopBar
+        <TopBar openSearch={()=>setCommandOpen(true)}
           page={page}
           user={user}
           token={token}
@@ -697,12 +738,14 @@ function App() {
           {page === "Overview" ? (
             <DashboardPage dashboard={dashboard} dashboardError={dashboardError} isLoading={isDashboardLoading} onNavigate={navigateToPage} onRetry={() => refreshDashboard()} />
           ) : page === "Analytics" && user?.role === "admin" ? (
-            <AnalyticsDashboardPage token={token} onDrilldown={navigateToFilteredPage} />
+            <><Demand api={scheduleApi}/><AnalyticsDashboardPage token={token} onDrilldown={navigateToFilteredPage} /></>
           ) : page === "Room recommendations" ? (
             <RoomRecommendationPage token={token} />
           ) : (
             <>
-            {page==="Classrooms" && <Board api={scheduleApi} navigate={navigateToPage} role={user?.role} revision={revision}/>}
+            {page==="Classrooms" && <Board sites={sites} editRoom={async id=>{
+              try{const room=await scheduleApi("/rooms/"+id);setEditingRecord(room);setIsModalOpen(true);}catch(e){setErrorMessage(e.message);}
+            }} api={scheduleApi} navigate={navigateToPage} role={user?.role} revision={revision}/>}
             {page==="Classes" && <ScheduleCalendar api={scheduleApi} role={user?.role} revision={revision} records={records} refresh={refreshSchedule}/>}
             {page === "Classrooms" && user?.role === "admin" && (
               <Blocks records={records} request={(id,body) => requestApi("/rooms/"+id+"/blocks", token, {method:"POST", body:JSON.stringify(body)})}
@@ -712,6 +755,9 @@ function App() {
               <Allocation api={scheduleApi} revision={revision} records={records} request={body => requestApi("/classes/allocation", token, {method:"POST", body:JSON.stringify(body)})}
                 refresh={refreshSchedule} />
             )}
+            {page==="Classrooms"&&user?.role==="admin"&&<Buildings sites={sites} api={scheduleApi} refresh={refreshSchedule}/>}
+            {page==="Room bookings"&&user?.role==="admin"&&<ReservationRepair records={records} refresh={refreshSchedule} api={scheduleApi}/>}
+            {page==="Attendance"&&<Roster api={scheduleApi} role={user?.role} refresh={refreshSchedule}/>}
             <ResourceTable
               key={`${page}:${notificationTarget?.page === page ? notificationTarget.id : ""}`}
               page={page}
@@ -820,7 +866,7 @@ function App() {
       {commandOpen && <CampusSearch pages={allowedFor(user.role)} api={scheduleApi} endpoints={resourceEndpoints} close={()=>setCommandOpen(false)} navigate={navigateToPage} record={navigateToNotification}/>}
 
       {isModalOpen && (
-        <RecordModal
+        <RecordModal sites={sites}
           page={page}
           token={token}
           onClose={() => setIsModalOpen(false)}
@@ -907,6 +953,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
             <button
               key={label}
               className={`navitem ${activePage === label ? "active" : ""}`}
+              aria-label={label}
               aria-current={activePage === label ? "page" : undefined}
               onClick={() => { onNavigate(label); onClose(); }}
             >
@@ -944,7 +991,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
   );
 }
 
-function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen, onNavigateNotification, onLogout, onToggleTheme, theme }) {
+function TopBar({ openSearch, page, user, token, searchText, onSearch, onMenu, isSidebarOpen, onNavigateNotification, onLogout, onToggleTheme, theme }) {
   const searchInput = useRef(null);
   const accountMenuRef = useRef(null);
   const accountButtonRef = useRef(null);
@@ -980,7 +1027,7 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
 
       <div className="head-actions">
         <button className="theme-toggle" onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>}</button>
-        <div className="search">
+        {!resourceEndpoints[page] ? <button type="button" className="search" onClick={openSearch} aria-label="Search campus"><Search size={16}/> Search <kbd>Ctrl K</kbd></button> : <div className="search">
           <Search size={16} />
           <input
             ref={searchInput}
@@ -990,7 +1037,7 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
             onChange={(event) => onSearch(event.target.value)}
           />
           <kbd>Ctrl K</kbd>
-        </div>
+        </div>}
         <NotificationBell token={token} onNavigate={onNavigateNotification} />
         <div className="account-menu-wrap" ref={accountMenuRef}>
           <button ref={accountButtonRef} className="userdot" type="button" aria-label="Open account menu" aria-haspopup="menu" aria-expanded={isAccountMenuOpen} onClick={() => setIsAccountMenuOpen((open) => !open)}>
@@ -1055,12 +1102,14 @@ function NotificationBell({ token, onNavigate }) {
     };
     refresh();
     const timer = setInterval(refresh, 30000);
+    window.addEventListener("campus-inbox", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
       window.clearTimeout(refreshTimer);
       clearInterval(timer);
+      window.removeEventListener("campus-inbox", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
@@ -1155,7 +1204,7 @@ function PageHeading({ page, user, canCreateRecord, onCreate }) {
         ? "Campus activity and resource use from recorded data."
       : page === "Room recommendations"
         ? "Find a room that fits your group and schedule."
-      : `Manage and keep track of ${page.toLowerCase()}.`;
+      : ({Classes:"Plan weekly meetings and review changes by date.",Classrooms:"Explore campus spaces and manage room inventory.","Room bookings":"Review requests and scheduled reservations."})[page] || `View ${page.toLowerCase()} and recent updates.`;
 
   return (
     <div className="pageheading">
@@ -1921,7 +1970,7 @@ function DashboardPage({ dashboard, dashboardError, isLoading, onNavigate, onRet
           ["Classes", dashboard.classes || 0, CalendarDays, "var(--tone-warning)"],
           ["Bookings", dashboard.bookings || 0, CalendarDays, "var(--tone-brand)"],
           ["Open complaints", dashboard.openComplaints || 0, MessageSquareWarning, "var(--tone-danger)"],
-          ["Maintenance rooms", dashboard.maintenanceRooms || 0, Wrench, "var(--tone-danger)"],
+          ["Pending reservations", dashboard.bookingStatus?.Pending || 0, Wrench, "var(--tone-danger)"],
         ];
 
   return (
@@ -1935,6 +1984,7 @@ function DashboardPage({ dashboard, dashboardError, isLoading, onNavigate, onRet
         {isLoading ? Array.from({ length: dashboard.role === "admin" ? 9 : dashboard.role === "technician" ? 4 : 4 }, (_, index) => <div className="card card-skeleton" key={index}><i /><i /><i /></div>) : cards.map(([label, value, Icon, color]) => (
           <MetricCard
             key={label}
+            onClick={()=>onNavigate(technician?"Complaints":({Notices:"Notices",Students:"Students",Faculty:"Faculty",Technicians:"Technicians",Buildings:"Classrooms",Rooms:"Classrooms",Bookings:"Room bookings","Pending reservations":"Room bookings","Open complaints":"Complaints"})[label]||(/attendance|absent|present/i.test(label)?"Attendance":/booking/i.test(label)?"Room bookings":"Classes"))}
             label={label}
             value={value}
             Icon={Icon}
@@ -2635,7 +2685,8 @@ function ResourceRow({ page, record, canEdit, onEdit, onDelete, onResolve, onBoo
           <small>{record.department || record.faculty?.department || ""}</small>
         </td>
         <td>
-          {record.courseCode} / {record.section}
+          {record.courseCode} / {record.displaySection || record.section}
+          {record.term && <small>{record.term.start} to {record.term.end}</small>}
         </td>
         <td>{record.faculty?.name || "—"}</td>
         <td>{record.room?.name || "—"}<small>{record.room?.operationalStatus || ""}</small></td>
@@ -2646,7 +2697,8 @@ function ResourceRow({ page, record, canEdit, onEdit, onDelete, onResolve, onBoo
           {record.enrolledStudents?.length || 0} / {record.maxEnrollment}
         </td>
         <td>
-          {canEdit && (
+          {canEdit && (record.term || record.changes?.length) && <small>{record.supersededBy ? "Historical" : "Managed in calendar"}</small>}
+          {canEdit && !record.term && !record.changes?.length && (
             <>
               <button className="table-action" onClick={() => onEdit(record)}>
                 Edit
@@ -2872,7 +2924,12 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
 
   return (
     <div className="auth auth-revolution">
-      <aside className="auth-story"><div className="auth-story-brand"><span className="brandmark"><Building2 size={19}/></span><strong>Campus<span>OS</span></strong></div><div className="auth-story-copy"><span className="auth-eyebrow">THE UNIVERSITY OPERATING SYSTEM</span><h2>Every part of campus,<br/><em>working in sync.</em></h2><p>One secure workspace for the people, places, and operations that keep your university moving.</p><div className="auth-story-foot"><span className="auth-live-dot"/> Secure campus access <span>·</span> Role-aware by design</div></div><div className="auth-story-mark" aria-hidden="true">C</div></aside>
+      <aside className="auth-story"><div className="auth-story-brand"><span className="brandmark"><Building2 size={19}/></span><strong>Campus<span>OS</span></strong></div><div className="auth-story-copy"><span className="auth-eyebrow">THE UNIVERSITY OPERATING SYSTEM</span><h2>A place for<br/><em>every class.</em></h2><p>Find an open room, follow your timetable and keep your campus running.</p><div className="auth-story-foot"><span className="auth-live-dot"/> Secure campus access <span>·</span> Role-aware by design</div></div><svg viewBox="0 0 560 220" className="auth-map" aria-hidden="true">
+        <g fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M4 63H79V3H267V80H336V26H548V169H404V215H181V161H4Z"/>
+        <path d="M79 63V132H205V80H267M336 80V169H404M265 110H518M114 3V63H238V3M181 161H265V215M4 98H79M145 63V132M404 26V110M467 26V110M404 138H548"/>
+        <path strokeDasharray="5 5" strokeWidth="3" d="M37 79V145H247V95H487V60"/></g>
+        <g fill="#98edcc"><circle cx="37" cy="79" r="7"/><circle cx="487" cy="60" r="8"/><rect x="121" y="10" width="110" height="46" rx="4"/></g>
+      </svg></aside>
       <form className="auth-card" onSubmit={handleSubmit}>
         <div className="brand authbrand">
           <b className="brandmark">
@@ -3072,7 +3129,7 @@ function getFormFields(page) {
   return fieldsByPage[page] || [];
 }
 
-function RecordModal({ page, token, onClose, onSubmit, initialRecord }) {
+function RecordModal({ sites, page, token, onClose, onSubmit, initialRecord }) {
   const [formValues, setFormValues] = useState(() => {
     if (!initialRecord) return page === "Classrooms" ? { type: ROOM_TYPES[0] } : page === "Classes" ? { maxEnrollment: 60 } : {};
     return {
@@ -3256,7 +3313,11 @@ function RecordModal({ page, token, onClose, onSubmit, initialRecord }) {
         {fields.map(([name, label]) => (
           <label key={name}>
             {label}
-            {name === "type" ? (
+            {page==="Classrooms"&&["building","floor"].includes(name)?<>
+              <input name={name} required list={"campus-"+name} value={formValues[name]??""} onChange={updateField} type={name==="floor"?"number":"text"} min={0}/>
+              <datalist id={"campus-"+name}>
+                {name==="building"?sites.filter(s=>!s.archived).map(s=><option value={s.name} key={s.key}/>):sites.find(s=>s.name===formValues.building)?.floors.map(f=><option key={f.number} value={f.number}>{f.label}</option>)}
+              </datalist></>:name === "type" ? (
               <select name={name} required value={formValues[name] || ""} onChange={updateField}>
                 <option value="" disabled>Select room type</option>
                 {ROOM_TYPES.map((roomType) => <option key={roomType} value={roomType}>{roomType}</option>)}

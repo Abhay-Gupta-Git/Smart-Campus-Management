@@ -176,11 +176,12 @@ async function createComplaint(req, res) {
         room: body.room || null,
         equipment: body.room && equipmentTypes.includes(body.equipment) ? body.equipment : null,
         priority,
+        blocksRoom:Boolean(body.room && body.equipment && req.user.role==="admin"),
         submittedBy: req.user.id,
         history: [{ actor: req.user.id, action: body.room ? "Facility issue reported" : "Complaint submitted", note: body.description.trim() }],
       }], { session });
 
-      if (room) {
+      if (room && complaint.blocksRoom) {
         if (complaint.equipment) {
           const item = room.equipment.find((entry) => entry.type === complaint.equipment);
           const reportedEquipment = {
@@ -341,7 +342,7 @@ async function verifyRepair(req, res) {
       });
       await complaint.save({ session });
 
-      if (decision === "accept" && complaint.equipment) {
+      if (decision === "accept" && complaint.blocksRoom !== false && complaint.equipment) {
         const otherEquipmentFault = await Complaint.exists({
           _id: { $ne: complaint._id },
           room: complaint.room,

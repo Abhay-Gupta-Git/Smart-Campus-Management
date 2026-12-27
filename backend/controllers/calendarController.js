@@ -51,13 +51,14 @@ async function calendar(req,res) {
     const range=await loadRange(dates,null);
     for (const d of dates) {
       const data = await snapshot(d,null,range);
-      for (const c of data.classes.filter(c=>visible(c,req.user))) {
+      for (const c of data.classes) {
         const active = occurrence(c,d);
         if (!active && !c.changes?.some(x=>x.date===d)) continue;
         const e = active || {...c,...c.changes.find(x=>x.date===d)};
+        if(!visible(e,req.user))continue;
         const r = data.byRoom.get(String(e.room));
-        events.push({version:c.__v,date:d,id:c._id,subject:c.courseCode+" / "+c.section,title:c.courseName,
-          term:c.term?.name,department:c.department,group:c.studyGroup?.code,program:c.studyGroup?.program,faculty:c.faculty,kind:active?.kind||"cancel",
+        events.push({version:c.__v,date:d,id:c._id,subject:c.courseCode+" / "+(c.displaySection||c.section),title:c.courseName,
+          term:c.term?.name,department:c.department,group:c.studyGroup?.code,program:c.studyGroup?.program,faculty:e.faculty,kind:active?.kind||"cancel",
           startTime:e.startTime,endTime:e.endTime,room:r?.name,building:r?.building,
           issues:active?conflicts(data,e):[]});
       }
@@ -115,6 +116,8 @@ async function change(req,res) {
         selected = choices.find(s=>s.date===(choice.date??date) && s.room===choice.room && s.startTime===choice.startTime && s.endTime===choice.endTime);
         if (!selected || version!==c.__v) return {message:"Schedule changed. Search again."};
       }
+      if(existing?.faculty && String(existing.faculty)!==String(c.faculty) &&
+        !await lockUserReference(User,existing.faculty,"faculty",session))throw Error("Missing substitute");
       if (!await lockUserReference(User,c.faculty,"faculty",session) || !await lockStudentReferences(User,c.enrolledStudents,session))
         throw new Error("Invalid class references");
       const roomIds = new Set([existing?.room,selected?.room].filter(Boolean).map(String));
@@ -125,13 +128,13 @@ async function change(req,res) {
       if(target!==date) {
         c.changes.push({date,kind:"cancel",room:existing.room,startTime:existing.startTime,endTime:existing.endTime});
       }
-      c.changes.push({date:target,kind,requirements:[...new Set([...previousRequirements,...(equipment||[])])],room:selected?.room||existing.room,startTime:selected?.startTime||existing.startTime,endTime:selected?.endTime||existing.endTime});
+      c.changes.push({date:target,kind,faculty:existing?.faculty,requirements:[...new Set([...previousRequirements,...(equipment||[])])],room:selected?.room||existing.room,startTime:selected?.startTime||existing.startTime,endTime:selected?.endTime||existing.endTime});
       await c.save({session});
       const title = {move:"Lecture rescheduled",cancel:"Lecture cancelled",extra:"Extra lecture"}[kind];
       const message = [c.courseCode,c.section,target===date?date:date+" to "+target,selected?.startTime||existing.startTime,selected?.label].join(" ").trim();
       const event = {entityType:"class",entityId:c._id};
       await Log.create([{...event,actor:req.user.id,action:title,summary:message}],{session});
-      await Notification.insertMany([c.faculty,...c.enrolledStudents].map(recipient=>({...event,recipient,title,message,targetPage:"Classes"})),{session});
+      await Notification.insertMany([...new Set([c.faculty,existing?.faculty,...c.enrolledStudents].filter(Boolean).map(String))].map(recipient=>({...event,recipient,title,message,targetPage:"Classes"})),{session});
       return {saved:true,date:target};
     });
     return res.status(result.code || (result.message?409:200)).json(result);

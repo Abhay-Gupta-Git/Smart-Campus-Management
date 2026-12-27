@@ -162,6 +162,30 @@ module.exports = async function scenario(t,dir,users,header,row) {
   const start=performance.now();
   for(let i=0;i<5;i++)await board(cancelDate,"10:00","11:00");
   console.log("Six-room board mean ms over five local requests",((performance.now()-start)/5).toFixed(2));
+  if(!process.env.CAMPUS_BENCH)await t.test("Authenticated invalidation stream never forwards another inbox or payload",async()=>{
+    assert.equal((await fetch(origin+"/api/live")).status,401);
+    const token=require("jsonwebtoken").sign({id:student.id,ver:0},process.env.JWT_SECRET,{expiresIn:"2m"});
+    const ctrl=new AbortController();
+    const timeout=setTimeout(()=>ctrl.abort(),8000);
+    try{
+      const response=await fetch(origin+"/api/live",{headers:{Authorization:"Bearer "+token},signal:ctrl.signal});
+      assert.equal(response.status,200);
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let chunk=(await reader.read()).value;
+      assert.match(chunk,/connected/);
+      for(let i=0;i<2;i++){
+        await Notification.create({recipient:outsider.id,title:"Private alert",message:"Hidden message"});
+        await require("../models/Room").updateOne({_id:inventory[0]._id},{$inc:{referenceVersion:1}});
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      while(!chunk.includes("data: schedule"))chunk+=(await reader.read()).value;
+      assert.ok(!chunk.includes("inbox"));
+      await Notification.create({recipient:student.id,title:"Test alert",message:"Own message"});
+      while(!chunk.includes("data: inbox"))chunk+=(await reader.read()).value;
+      assert.ok(!chunk.includes("message")&&!chunk.includes(student.id));
+    }finally{clearTimeout(timeout);ctrl.abort();}
+  });
+  if (!process.env.CAMPUS_BENCH)await t.test("Buildings, simulation isolation, two meetings and effective publication replacement",()=>require("./productScenario")({call,admin,faculty,student,outsider,term,header,row}));
   if (process.env.CAMPUS_BENCH) await require("./campusBenchmark")(call,admin,created._id,header);
   if (process.env.CAMPUS_BROWSER==="1") await require("./scheduleBrowser")(t,dir,host,origin,[admin,faculty,student,tech]);
 };

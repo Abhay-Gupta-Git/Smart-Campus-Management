@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 const days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
-export default function Terms({api,term,choose,csv,restore,revision,disabled}){
+export default function Terms({draft,replacement,replace,api,term,choose,csv,restore,revision,disabled}){
   const [data,set]=useState({terms:[],drafts:[]});
   const [comparison,compare]=useState(null);
   useEffect(()=>compare(null),[csv,term]);
@@ -45,6 +45,10 @@ export default function Terms({api,term,choose,csv,restore,revision,disabled}){
       {data.drafts.map(d=><option key={d._id} value={d._id}>{d.status} · {new Date(d.createdAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})} IST · {d._id.slice(-5)}</option>)}
     </select>
     {term&&<button onClick={()=>window.confirm("Close this term to new imports? Published classes remain scheduled.")&&send({archive:term})}>Archive term</button>}</div>
+    {draft&&<div className="sch-bar"><label>Publication scope<select value={replacement.replace||""} onChange={e=>replace(e.target.value?{replace:e.target.value}:{})}>
+      <option value="">Add meetings</option>
+      {data.drafts.filter(d=>d.term===term&&d.status==="Published").map(d=><option value={d._id} key={d._id}>Replace {d._id.slice(-5)} / {d.effective||"legacy"}</option>)}
+    </select></label>{replacement.replace&&<label>Effective from<input type="date" value={replacement.effective||""} onChange={e=>replace({...replacement,effective:e.target.value})}/></label>}</div>}
     {term&&<details><summary>Student groups and practical sections</summary>
       <form className="sch-bar" onSubmit={e=>{
         e.preventDefault();

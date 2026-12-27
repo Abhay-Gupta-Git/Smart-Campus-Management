@@ -26,8 +26,8 @@ module.exports=async function facultyBlock(req,res){
       }else{
         if(await Block.exists({faculty,date,cancelledAt:null,startTime:{$lt:endTime},endTime:{$gt:startTime}}).session(session))
           return {message:"An absence already covers part of this interval."};
-        const classes=await Class.find({faculty,...onDate(date)}).sort({_id:1}).session(session).lean();
-        const affected=dayEvents(classes,date).filter(e=>intervalsOverlap(startTime,endTime,e.startTime,e.endTime));
+        const classes=await Class.find({$and:[{$or:[{faculty},{"changes.faculty":faculty}]},onDate(date)]}).sort({_id:1}).session(session).lean();
+        const affected=dayEvents(classes,date).filter(e=>String(e.faculty)===String(faculty)&&intervalsOverlap(startTime,endTime,e.startTime,e.endTime));
         const impact={faculty,date,startTime,endTime,lectures:affected.map(e=>({id:e._id,subject:e.courseCode+" / "+e.section,start:e.startTime,end:e.endTime}))};
         if(confirm===undefined)return {impact};
         if(confirm!==JSON.stringify(impact))return {message:"Schedule changed. Review impact again."};

@@ -6,8 +6,8 @@ const {onDate,dayEvents,minutes,clock,teaches} = require("./calendar");
 const {intervalsOverlap,equipmentHasFault} = require("../utils/scheduleAvailability");
 
 async function loadRange(dates,session) {
-  const rooms = await Room.find().select("building name type floor capacity equipment facilities maintenanceHold available blocks archived opens closes").sort({building:1,floor:1,name:1}).session(session).lean();
-  const holds = new Set((await Complaint.distinct("room",{status:{$ne:"Closed"}}).session(session)).map(String));
+  const rooms = await Room.find().select("building name type floor capacity equipment facilities maintenanceHold available history blocks archived opens closes buildingOpens buildingCloses").sort({building:1,floor:1,name:1}).session(session).lean();
+  const holds = new Set((await Complaint.distinct("room",{blocksRoom:{$ne:false},status:{$ne:"Closed"}}).session(session)).map(String));
   const classes = await Class.find({$or:dates.flatMap(date=>onDate(date).$or)}).session(session).lean();
   const bookings = await Booking.find({date:{$in:dates},status:"Approved"}).select("date room startTime endTime").session(session).lean();
   const absences=await require("../models/FacultyBlock").find({date:{$in:dates},cancelledAt:null}).session(session).lean();
@@ -17,9 +17,13 @@ async function snapshot(date,session,range) {
   const {rooms,holds,classes,bookings,absences}=range || await loadRange([date],session);
   const events = dayEvents(classes,date);
   const byRoom = new Map();
-  for (const room of rooms) {
+  for (const item of rooms) {
+    const previous=item.history?.find(h=>date<h.until);
+    const room=previous?{...item,...previous}:item;
     const key = String(room._id);
     const restrictions = (room.blocks || []).filter(b => !b.cancelledAt && b.date === date).map(b => ({...b,status:"Maintenance"}));
+    if (room.buildingOpens) restrictions.push({startTime:"00:00",endTime:room.buildingOpens,status:"Closed"});
+    if (room.buildingCloses) restrictions.push({startTime:room.buildingCloses,endTime:"24:00",status:"Closed"});
     if (room.opens) restrictions.push({startTime:"00:00",endTime:room.opens,status:"Closed"});
     if (room.closes) restrictions.push({startTime:room.closes,endTime:"24:00",status:"Closed"});
     if (!room.available || room.archived || holds.has(key) || room.maintenanceHold || equipmentHasFault(room))
@@ -69,11 +73,20 @@ function conflicts(data,c) {
   const problem = mismatch(c,r);
   if (problem) errors.add(problem);
   for (const p of r?.periods || []) if (!same(p,c) && overlaps(p,c)) errors.add(p.status==="Class"?"Room overlap":p.status);
-  const students = new Set(c.enrolledStudents.map(String));
-  for (const e of data.events) if (!same(e,c) && overlaps(c,e)) {
-    if (String(e.faculty) === String(c.faculty)) errors.add("Faculty overlap");
-    if (e.enrolledStudents.some(id=>students.has(String(id)))) errors.add("Student overlap");
+  if (!data.resourceIndex) {
+    const index=new Map();
+    for(const event of data.events) {
+      for(const resource of [event.faculty,...event.enrolledStudents]){
+        const key=String(resource);
+        if(!index.has(key))index.set(key,[]);
+        index.get(key).push(event);
+      }
+    }
+    data.resourceIndex=index;
   }
+  const busy=resource=>data.resourceIndex.get(String(resource))?.some(e=>!same(e,c)&&overlaps(c,e));
+  if(busy(c.faculty))errors.add("Faculty overlap");
+  if(c.enrolledStudents.some(busy))errors.add("Student overlap");
   return [...errors];
 }
 function options(data,c,{startTime,endTime,duration,building,equipment=[]}) {

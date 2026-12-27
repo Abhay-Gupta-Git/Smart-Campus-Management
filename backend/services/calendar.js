@@ -10,11 +10,13 @@ function teaches(term,date,start,end) {
     (!term.breakStart || end<=term.breakStart || start>=term.breakEnd) && !term.holidays.includes(date) && start >= term.open && end <= term.close);
 }
 function occurrence(c,date) {
+  if(c.term && (date<c.term.start || date>c.term.end))return null;
   const change = c.changes?.find(x => x.date === date);
   if (change?.kind === "cancel") return null;
-  if (change) return {...c,requiredEquipment:[...(c.requiredEquipment||[]),...(change.requirements||[])],room:change.room,startTime:change.startTime,endTime:change.endTime,kind:change.kind,date};
+  if (change) return {...c,faculty:change.faculty||c.faculty,requiredEquipment:[...(c.requiredEquipment||[]),...(change.requirements||[])],room:change.room,startTime:change.startTime,endTime:change.endTime,kind:change.kind,date};
   if (weekday(date) !== c.day || !teaches(c.term,date,c.startTime,c.endTime)) return null;
-  return {...c,date,kind:"weekly"};
+  const historical=c.roomHistory?.find(r=>date<r.until);
+  return {...c,room:historical?.room||c.room,date,kind:"weekly"};
 }
 function onDate(date) {
   return {$or:[{day:weekday(date)},{"changes.date":date}]};

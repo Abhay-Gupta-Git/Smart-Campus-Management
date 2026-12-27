@@ -75,7 +75,8 @@ test("isolated replica set publication and competing approvals", async t => {
   const block = {date:slot.date,startTime:"10:00",endTime:"11:15"};
   const {impact} = await invoke(manage,block,rooms[2].id);
   assert.equal(impact.classes.length,1);
-  assert.equal(impact.bookings.length,1);
+  assert.equal(impact.bookings.filter(b=>b.status==="Approved").length,1);
+  assert.equal(impact.bookings.filter(b=>b.status==="Pending").length,1);
   assert.equal((await invoke(manage,{...block,confirm:JSON.stringify(impact)},rooms[2].id)).saved,true);
   const changed = await Room.findById(rooms[2].id);
   const {blocked} = require("../utils/scheduleAvailability");

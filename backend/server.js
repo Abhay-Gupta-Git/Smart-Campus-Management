@@ -49,6 +49,7 @@ app.use(cors({
   maxAge: 600,
 }));
 app.use(express.json({ limit: "100kb", strict: true }));
+require("./services/live")(app);
 
 app.get("/api/health", (req, res) => {
   const databaseReady = mongoose.connection.readyState === 1;

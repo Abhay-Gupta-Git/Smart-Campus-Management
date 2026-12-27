@@ -28,7 +28,7 @@ function equipmentHasFault(room) {
 
 function blocked(room, slot) {
   const today = campusToday();
-  if (room.archived || (room.opens && slot.startTime<room.opens) || (room.closes && slot.endTime>room.closes)) return true;
+  if (room.archived || (room.buildingOpens && slot.startTime<room.buildingOpens) || (room.buildingCloses && slot.endTime>room.buildingCloses) || (room.opens && slot.startTime<room.opens) || (room.closes && slot.endTime>room.closes)) return true;
   return (room.blocks || []).some(b => !b.cancelledAt &&
     (slot.date ? b.date === slot.date : b.date >= today && weekdayForDate(b.date) === slot.day &&
       require("../services/calendar").teaches(slot.term,b.date,slot.startTime,slot.endTime)) &&
@@ -38,7 +38,7 @@ async function roomMaintenanceBlock(room, session, slot) {
   if (slot && blocked(room,slot)) return "Room closed or under scheduled maintenance.";
   if (!room.available) return "Room is marked unavailable.";
   if (room.maintenanceHold || equipmentHasFault(room)) return "Room is on maintenance hold because equipment has an unresolved fault.";
-  let query = Complaint.exists({ room: room._id, status: { $ne: "Closed" } });
+  let query = Complaint.exists({ room: room._id, blocksRoom:{$ne:false}, status: { $ne: "Closed" } });
   if (session) query = query.session(session);
   if (await query) return "Room has an unresolved maintenance complaint.";
   return null;

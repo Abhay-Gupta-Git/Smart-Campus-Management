@@ -1,4 +1,6 @@
 # CampusOS scheduling
+See [Mission 02](MISSION02.md) for changes to buildings, publication, live updates and verification. The following checkpoint is historical.
+
 ## Part B checkpoint
 
 See [acceptance evidence and remaining checklist](mission01-part-b-checklist.md). Part B supersedes the earlier UTC cutoffs and manual refresh instructions below. Baseline at 9c1b733 was 17 passing tests and a production build. No remote changes or edits to existing databases were required.

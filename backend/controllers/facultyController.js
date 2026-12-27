@@ -130,7 +130,7 @@ async function deleteFaculty(req, res) {
         return { status: 404, message: "Faculty member not found" };
       }
       const references = {
-        classAssignments: await CampusClass.countDocuments({ faculty: req.params.id }).session(session),
+        classAssignments: await CampusClass.countDocuments({$or:[{faculty:req.params.id},{"changes.faculty":req.params.id}]}).session(session),
         classEnrollments: await CampusClass.countDocuments({ enrolledStudents: req.params.id }).session(session),
         attendance: await Attendance.countDocuments({ $or: [{ student: req.params.id }, { markedBy: req.params.id }] }).session(session),
         bookings: await Booking.countDocuments({ bookedBy: req.params.id }).session(session),

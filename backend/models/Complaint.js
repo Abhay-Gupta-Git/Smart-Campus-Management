@@ -12,6 +12,7 @@ const complaintHistorySchema = new mongoose.Schema({
 
 const complaintSchema = new mongoose.Schema(
   {
+    blocksRoom:Boolean,
     title: { type: String, required: true },
     description: { type: String, required: true },
     category: { type: String, default: "General" },

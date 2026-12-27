@@ -34,7 +34,7 @@ export default function Blocks({records,request,refresh}) {
       {["date","startTime","endTime"].map(key => <label key={key}>{key}
         <input name={key} type={key==="date"?"date":"time"} value={slot[key]} onChange={change}/>
       </label>)}
-      {impact && <p>{impact.classes.length} weekly classes affected {impact.classes.map(c => c.courseCode+" / "+c.section).join(", ")} · {impact.bookings.length} approved bookings affected {impact.bookings.map(b => b.startTime+"–"+b.endTime).join(", ")}. Move classes from Classes and contact reservation owners separately.</p>}
+      {impact && <p>{impact.classes.length} weekly classes affected {impact.classes.map(c => c.courseCode+" / "+c.section).join(", ")} · {impact.bookings.length} reservations affected {impact.bookings.map(b => b.status+" "+b.startTime+"–"+b.endTime).join(", ")}. Review moves in Classes and Room bookings.</p>}
       <button disabled={!room} onClick={() => submit()}>{impact ? "Confirm maintenance" : "Preview impact"}</button>
       {room?.blocks?.filter(b => !b.cancelledAt).map(b => <p key={b._id}>{b.date} {b.startTime}–{b.endTime} <button onClick={() => submit(b._id)}>Cancel block</button></p>)}
     </fieldset>

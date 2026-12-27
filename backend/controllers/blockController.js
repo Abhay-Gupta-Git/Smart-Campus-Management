@@ -32,7 +32,7 @@ module.exports = async function manageBlock(req,res) {
         const classes = dayEvents(await CampusClass.find(onDate(date)).select("courseCode section room day term changes startTime endTime").sort({_id:1}).session(session).lean(),date)
           .filter(c => String(c.room) === room && c.startTime < endTime && c.endTime > startTime)
           .map(({_id,courseCode,section,startTime,endTime}) => ({_id,courseCode,section,startTime,endTime}));
-        const bookings = await Booking.find({...range,date,status:"Approved"}).select("startTime endTime").sort({_id:1}).session(session).lean();
+        const bookings = await Booking.find({...range,date,status:{$in:["Pending","Approved"]}}).select("startTime endTime status").sort({_id:1}).session(session).lean();
         const impact = {room,...slot,classes,bookings};
         if (confirm === undefined) return {impact};
         if (confirm !== JSON.stringify(impact)) return {message:"Impact changed. Preview again."};

@@ -1,5 +1,7 @@
 # Mission 01B verification ledger
 
+See [Mission 02](MISSION02.md) for subsequent implementation and evidence.
+
 Baseline at local main 9c1b733 matched the previous working tree including untracked controllers and UI. No new merge observed during the work. Reproduced 17 tests in 4.42 seconds and Vite production build in 1.46 seconds. Local test configuration used MongoDB 8.2 single-node replica set, Node 24 and headless Chrome 159. No production database was opened.
 
 ## Acceptance steps

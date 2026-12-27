@@ -6,10 +6,11 @@ function parse(csv) {
   if (typeof csv !== "string" || csv.length > 80000) return null;
   const [header,...lines] = csv.trim().split(/\r?\n/);
   const keys = header.split(",").map(k => k.trim());
-  if (!lines.length || lines.length > 100 || keys.length !== columns.length || columns.some(k => !keys.includes(k))) return null;
+  if (!lines.length || lines.length > 100 || keys.length !== columns.length + Number(keys.includes('meeting')) || columns.some(k => !keys.includes(k))) return null;
   return lines.map((line,i) => {
     const values = line.split(",").map(v => v.trim());
     const row = Object.fromEntries(keys.map((k,j) => [k,values[j] || ""]));
+    if(row.meeting)row.section+=" / "+row.meeting;
     row.courseCode = row.courseCode.toUpperCase();
     row.faculty = row.faculty.toLowerCase();
     row.students = [...new Set(row.students.toLowerCase().split("|").filter(Boolean))];
@@ -39,6 +40,12 @@ function overlaps(a,b) {
 }
 
 function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
+  const reservations=new Map();
+  for(const booking of bookings){
+    const key=String(booking.room);
+    if(!reservations.has(key))reservations.set(key,[]);
+    reservations.get(key).push(booking);
+  }
   const accounts = new Map(users.map(u => [u.email,u]));
   const busy = [...classes,...weeklyChanges(classes)];
   const results = rows.map(r => {
@@ -47,12 +54,12 @@ function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
     if (r.error) return fail(r.error);
     const subject = r.original || classes.find(c => c.courseCode === r.courseCode);
     if (!subject) return fail("Unknown course code");
-    if (classes.some(c => c.courseCode === r.courseCode && c.section === r.section) ||
+    if (classes.some(c => c.courseCode === r.courseCode && (c.displaySection||c.section) === r.section && !c.supersededBy) ||
       rows.some(other => other !== r && other.courseCode === r.courseCode && other.section === r.section)) return fail("Duplicate course section");
     const teacher = accounts.get(r.faculty);
     if (teacher?.role !== "faculty" || (subject.department && teacher.department !== subject.department)) return fail("Check faculty email and department");
     if (r.students.some(email => accounts.get(email)?.role !== "student")) return fail("Unknown student email");
-    const entry = {studyGroup:r.studyGroup,term:r.term,requiredType:r.type,requiredEquipment:r.equipment,courseName:subject.courseName, courseCode:r.courseCode, section:r.section, department:teacher.department,
+    const entry = {publication:r.publication,studyGroup:r.studyGroup,term:r.term,requiredType:r.type,requiredEquipment:r.equipment,courseName:subject.courseName, courseCode:r.courseCode, section:r.section, department:teacher.department,
       faculty:String(teacher._id), enrolledStudents:r.students.map(e => String(accounts.get(e)._id)),
       day:r.day,startTime:r.startTime,endTime:r.endTime,maxEnrollment:+r.capacity};
     if(absences.some(a=>String(a.faculty)===entry.faculty&&overlaps(entry,a)))return fail("Faculty unavailable");
@@ -66,15 +73,18 @@ function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
     if (!options.length) return fail("Room type or equipment mismatch");
     options = options.filter(room => room.available && !blocked(room,r) && !room.maintenanceHold && !equipmentHasFault(room) && !holds.has(String(room._id)));
     if (!options.length) return fail("Closed or under maintenance");
-    options = options.filter(room => !bookings.some(b => String(b.room) === String(room._id) && overlaps(r,b)));
+    options = options.filter(room => !reservations.get(String(room._id))?.some(b => overlaps(r,b)));
     if (!options.length) return fail("Approved reservation");
     return {...result,entry,options};
   });
   const pending = results.filter(x => x.entry);
+  let added=busy;
   while (pending.length) {
     for (const x of pending) {
-      const conflicts = busy.filter(b => overlaps(x.entry,b));
-      x.options = x.options.filter(room => !conflicts.some(b => String(b.room) === String(room._id)));
+      if(x.error)continue;
+      const conflicts = added.filter(b => overlaps(x.entry,b));
+      const occupied=new Set(conflicts.map(b=>String(b.room)));
+      x.options = x.options.filter(room => !occupied.has(String(room._id)));
       if (conflicts.some(b => String(b.faculty) === x.entry.faculty)) x.error = "Faculty overlap";
       else if (conflicts.some(b => b.enrolledStudents.some(id => x.entry.enrolledStudents.includes(String(id))))) x.error = "Student overlap";
       else if (!x.options.length) x.error = "Rooms already scheduled";
@@ -83,13 +93,14 @@ function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
     const x = pending.shift();
     const [room] = x.options.sort((a,b) => a.capacity-b.capacity || String(a._id).localeCompare(String(b._id)));
     delete x.options;
+    added=[];
     if (x.error) delete x.entry;
     else {
       x.entry.room = String(room._id);
       x.roomCapacity=room.capacity;
       x.roomType=room.type;
       x.location = room.building+" · "+room.name;
-      busy.push(x.entry);
+      added.push(x.entry);
     }
   }
   return results;

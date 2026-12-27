@@ -122,7 +122,7 @@ async function validateAssignments(details, session) {
 
 async function findScheduleConflict(details, excludedId, session) {
   const filter = {
-    $or: [{ room: details.room }, { faculty: details.faculty }, {'changes.room':details.room}],
+    $or: [{ room: details.room }, { faculty: details.faculty }, {'changes.room':details.room},{'changes.faculty':details.faculty}],
   };
 
   if (excludedId) {
@@ -134,6 +134,7 @@ async function findScheduleConflict(details, excludedId, session) {
     .session(session)
     .lean();
   for (const schedule of [...schedules,...require("../services/calendar").weeklyChanges(schedules)]) {
+    if(String(schedule.room)!==String(details.room)&&String(schedule.faculty)!==String(details.faculty))continue;
     if (!validDays.includes(schedule.day)) return { invalidSchedule: true };
     if (schedule.day !== details.day) continue;
     if (!isValidTime(schedule.startTime) || !isValidTime(schedule.endTime) || schedule.startTime >= schedule.endTime) return { invalidSchedule: true };

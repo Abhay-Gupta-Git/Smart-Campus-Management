@@ -104,7 +104,8 @@ async function markAttendance(req, res) {
       const campusClass = await CampusClass.findById(classId).session(session);
       if (!campusClass) return { status: 404, message: "Class not found" };
 
-      if (req.user.role === "faculty" && campusClass.faculty.toString() !== req.user.id) {
+      const meeting=require("../services/calendar").occurrence(campusClass.toObject(),date);
+      if (req.user.role === "faculty" && String(meeting?.faculty||campusClass.faculty) !== req.user.id) {
         return { status: 403, message: "You can only mark attendance for your assigned classes" };
       }
       if (!campusClass.enrolledStudents.some((id) => id.toString() === studentId)) {

@@ -1,3 +1,4 @@
+import {ExplorerNav,Substitute} from "./Operations";
 import {useState,useEffect} from "react";
 import "./schedule.css";
 
@@ -22,9 +23,10 @@ function useLive(api,url,revision) {
     }
     refresh();
     const timer=setInterval(refresh,30000);
+    window.addEventListener("campus-schedule",refresh);
     window.addEventListener("focus",refresh);
     document.addEventListener("visibilitychange",refresh);
-    return ()=>{stopped=true;controller.abort();clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
+    return ()=>{stopped=true;controller.abort();clearInterval(timer);window.removeEventListener("campus-schedule",refresh);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
   },[url,revision,api]);
   return data.url===url?data:{};
 }
@@ -62,7 +64,7 @@ export function Today({api,role,navigate}){
   const {events=[]}=useLive(api,role==="technician"?"":"/classes/calendar?date="+date);
   const active=events.filter(e=>e.kind!=="cancel");
   const next=active.find(e=>e.date>date||e.endTime>time);
-  return <section className="sch">
+  return <section className="sch ops-today">
     <div className="sch-head"><div><small>CAMPUS TODAY · {time} IST</small>
     <h2>{role==="technician"?"Room operations":role==="admin"?"Teaching & rooms":role==="student"?"My classes":"My teaching day"}</h2></div>
     {next&&<span>{next.date===date&&next.startTime<=time?"Now":"Next"} · {next.subject} · {next.date} {next.startTime} · {next.building} {next.room}</span>}</div>
@@ -94,7 +96,7 @@ function DailyMetrics({rooms}){
   demand.forEach((v,i)=>{running+=v;if(running>peak){peak=running;at=i;}});
   return <p>Selected rooms · full day · {totals.Class} teaching minutes · {totals.Reserved} reserved minutes · {totals.Maintenance} maintenance minutes · {peak?("Peak "+peak+" scheduled activities at "+clock(at)):"No scheduled demand"}</p>;
 }
-export function Board({api,role,revision,navigate}) {
+export function Board({api,role,revision,navigate,sites,editRoom}) {
   const [slot,setSlot]=useState(nowSlot);
   const [filters,set]=useState({});
   const [query,search]=useState("");
@@ -114,12 +116,15 @@ export function Board({api,role,revision,navigate}) {
     try{await api("/bookings",{method:"POST",body:JSON.stringify({...slot,room:room.id,purpose:e.target.elements.purpose.value})});tell("Request submitted for approval.");}
     catch(err){tell(err.message);}finally{wait(false);}
   }
-  return <section className="sch">
-    <div className="sch-head"><div><small>ROOMS · INDIA STANDARD TIME</small><h2>Live availability</h2></div>
+  return <section className="sch ops-board">
+    <div className="sch-head"><div><small>ROOMS · INDIA STANDARD TIME</small><h2>Campus Explorer</h2></div>
       <strong>{filtered.filter(r=>r.status==="Free").length} of {filtered.length} free</strong></div>
-    <p>Scheduled use · refreshes every 30 seconds · physical occupancy unknown</p>
+    <ExplorerNav rooms={rooms} filters={filters} set={set} sites={sites}/>
+    <p>Schematic layout / Scheduled use · refreshes every 30 seconds · physical occupancy unknown</p>
     <div className="sch-bar">{Object.keys(slot).map((k,i)=><label key={k}>{["Date","From","Until"][i]}
       <input type={i?"time":"date"} value={slot[k]} onChange={e=>setSlot({...slot,[k]:e.target.value})}/></label>)}
+      <button disabled={!slot.date} onClick={()=>setSlot({...slot,date:day(slot.date,-1)})}>Previous day</button>
+      <button disabled={!slot.date} onClick={()=>setSlot({...slot,date:day(slot.date,1)})}>Next day</button>
       <button onClick={()=>setSlot(nowSlot())}>Now</button>
       <button onClick={()=>toggle(!compact)}>{compact?"Grid":"Table"}</button></div>
     <input className="sch-range" type="range" aria-label="Start of one-hour interval" min="0" max="1379" step="1" value={slot.startTime?minutes(slot.startTime):0}
@@ -151,7 +156,12 @@ export function Board({api,role,revision,navigate}) {
       <h3>Day schedule</h3>{room.periods.map((p,i)=><p key={i}>{p.startTime}–{p.endTime} · {p.status}</p>)}
       <h3>Free intervals</h3>{room.gaps.map(g=><p key={g[0]}>{g.join("–")}</p>)}
       <RoomWeek api={api} room={room} date={slot.date} revision={revision}/>
-      <div className="sch-bar"><button onClick={()=>navigate("Complaints")}>Open issue reporting</button></div>
+      <div className="sch-bar">
+        {room.next&&room.status!=="Free"&&<button onClick={()=>{
+          setSlot({...slot,startTime:room.next[0],endTime:clock(Math.min(1439,minutes(room.next[0])+minutes(slot.endTime)-minutes(slot.startTime)))});
+          open("");}}>Use next gap</button>}
+        {role==="admin"&&<button onClick={()=>{open("");editRoom(room.id);}}>Edit classroom</button>}
+        <button onClick={()=>navigate("Complaints")}>Open issue reporting</button></div>
       {room.status==="Free" && role!=="technician" && <form onSubmit={request}><input name="purpose" required maxLength={500} placeholder="Booking purpose"/>
         <button className="sch-action" disabled={busy||message==="Request submitted for approval."}>Request {slot.startTime}–{slot.endTime}</button></form>}
       <p role="status">{message}</p>
@@ -165,12 +175,15 @@ export function Calendar({api,role,records,revision,refresh}){
   const [issues,only]=useState(false);
   const [filters,set]=useState({});
   const [edit,select]=useState(null);
+  const [sub,substitute]=useState(null);
+  const [drag,dragging]=useState(null);
   const [proposal,show]=useState(null);
   const [message,tell]=useState("");
   const [busy,wait]=useState(false);
   const {events=[],absences=[],error}=useLive(api,date?"/classes/calendar?date="+date:"",revision);
   const visible=events.filter(e=>matches(e,filters)&&(!issues||e.issues.length)&&(!single||e.date===date));
   function begin(id,kind,d,event){
+    substitute(null);
     select({id,kind,version:event?.version,date:d,startTime:event?.startTime||"08:00",endTime:"18:00",duration:event?minutes(event.endTime)-minutes(event.startTime):60,building:event?.building||"",equipment:""});
     show(null);tell("");
   }
@@ -200,14 +213,22 @@ export function Calendar({api,role,records,revision,refresh}){
         <button onClick={()=>set({})}>Clear filters</button></div>
     </details>
     {error && <p role="alert">{error}</p>}
-    {date && <div className="sch-week">{Array.from({length:single?1:7},(_,i)=>day(date,i)).map(d=><div key={d}>
+    {date && <div className="sch-week">{Array.from({length:single?1:7},(_,i)=>day(date,i)).map(d=><div key={d} className={drag&&drag.date<d?"drop-day":""} onDragOver={e=>{if(drag&&d>drag.date)e.preventDefault();}} onDrop={e=>{
+        e.preventDefault();
+        if(!drag||role!=="admin"||d<=drag.date)return;
+        begin(drag.id,"move",drag.date,drag);
+        select(prev=>({...prev,lookAhead:7,destination:d}));
+        dragging(null);
+      }}>
       <strong>{new Date(d+"T00:00Z").toLocaleDateString("en-GB",{timeZone:"UTC",weekday:"short",day:"numeric",month:"short"})}</strong>
-      {visible.filter(e=>e.date===d).map(e=><article key={e.id} aria-current={e.date===ist().slice(0,10)&&e.startTime<=ist().slice(11,16)&&e.endTime>ist().slice(11,16)&&e.kind!=="cancel"?"time":undefined} className={e.issues.length?"problem":e.kind}>
+      {visible.filter(e=>e.date===d).map(e=><article key={e.id} draggable={role==="admin"&&e.kind!=="cancel"&&e.date>=ist().slice(0,10)}
+        onDragStart={ev=>{ev.dataTransfer.setData("text/plain",e.id);dragging(e);}} onDragEnd={()=>dragging(null)} aria-current={e.date===ist().slice(0,10)&&e.startTime<=ist().slice(11,16)&&e.endTime>ist().slice(11,16)&&e.kind!=="cancel"?"time":undefined} className={e.issues.length?"problem":e.kind}>
         <b>{e.startTime}–{e.endTime}</b><strong>{e.subject}</strong>{e.title}<p>{e.faculty}</p>{e.building} · {e.room}
-        <p>{e.kind==="cancel"?"Cancelled":e.kind==="move"?"Rescheduled":e.kind==="extra"?"Extra lecture":""}</p>
+        <p>{e.kind==="substitute"?"Substitute":e.kind==="cancel"?"Cancelled":e.kind==="move"?"Rescheduled":e.kind==="extra"?"Extra lecture":""}</p>
         <strong>{e.issues.join(" · ")}</strong>
         {e.kind!=="cancel" && d>=ist().slice(0,10) && <>
           {role==="admin"&&<button onClick={()=>begin(e.id,"move",d,e)}>Find alternatives</button>}
+          {role==="admin"&&<button onClick={()=>{select(null);substitute(e);}}>Substitute</button>}
           {(role==="admin"||role==="faculty"&&e.kind==="extra")&&<button onClick={()=>begin(e.id,"cancel",d,e)}>Cancel</button>}
         </>}
       </article>)}
@@ -227,8 +248,9 @@ export function Calendar({api,role,records,revision,refresh}){
           catch(e){tell(e.message);}finally{wait(false);}
         }}>Remove absence</button></p>)}
     </details>}
+    {sub&&<Substitute key={sub.id+sub.date} api={api} event={sub} refresh={refresh} close={()=>substitute(null)}/>}
     {edit && <fieldset disabled={busy}><legend>{edit.kind} · {edit.date} · this date only</legend>
-      <div className="sch-bar">{edit.kind!=="cancel" && Object.keys(edit).filter(k=>!["id","kind","version","lookAhead"].includes(k)&&(k!=="date"||edit.kind!=="move")&&(edit.kind!=="absence"||["date","startTime","endTime"].includes(k))).map(k=><label key={k}>{({duration:"Minutes",equipment:"Equipment, separated by commas",building:"Preferred building",startTime:"Earliest",endTime:"Latest end"})[k]||k}
+      <div className="sch-bar">{edit.kind!=="cancel" && Object.keys(edit).filter(k=>!["id","kind","version","lookAhead","destination"].includes(k)&&(k!=="date"||edit.kind!=="move")&&(edit.kind!=="absence"||["date","startTime","endTime"].includes(k))).map(k=><label key={k}>{({duration:"Minutes",equipment:"Equipment, separated by commas",building:"Preferred building",startTime:"Earliest",endTime:"Latest end"})[k]||k}
         <input type={({duration:"number",date:"date",startTime:"time",endTime:"time"})[k]||"text"} value={edit[k]} onChange={e=>{show(null);select({...edit,[k]:k==="duration"?+e.target.value:e.target.value});}}/></label>)}
         {edit.kind==="move"&&<label>Search dates<select value={edit.lookAhead||0} onChange={e=>{show(null);select({...edit,lookAhead:Number(e.target.value)});}}>
           <option value="0">Original date only</option><option value="7">Include the next seven days</option>
@@ -236,7 +258,9 @@ export function Calendar({api,role,records,revision,refresh}){
         <button className="sch-action" onClick={()=>apply()}>{edit.kind==="cancel"?"Confirm cancellation":edit.kind==="absence"?proposal?.impact?"Confirm absence":"Preview impact":"Find slots"}</button>
         <button onClick={()=>select(null)}>Dismiss</button></div>
       {proposal?.impact&&<p>Review {proposal.impact.lectures.length} affected lectures · {proposal.impact.lectures.map(l=>l.subject+" "+l.start).join(", ")}. Use calendar alternatives to move each affected lecture.</p>}
-      {proposal?.choices?.map(c=><button key={c.date+c.startTime+c.room} onClick={()=>apply(c)}>Confirm {edit.lookAhead?c.date+' ':''}{c.startTime}–{c.endTime} · {c.label} · {c.capacity} seats</button>)}
+      {edit.destination&&<p>Proposed destination {edit.destination}. Find slots to validate the move before confirming.</p>}
+      {proposal?.choices&&edit.destination&&!proposal.choices.some(c=>c.date===edit.destination)&&<p>No suitable opening on that date. Other available dates are shown below.</p>}
+      <div className="ops-choices">{proposal?.choices?.slice().sort((a,b)=>Number(b.date===edit.destination)-Number(a.date===edit.destination)).map(c=><button key={c.date+c.startTime+c.room} onClick={()=>apply(c)}>Confirm {edit.lookAhead?c.date+' ':''}{c.startTime}–{c.endTime} · {c.label} · {c.capacity} seats</button>)}</div>
     </fieldset>}
     <p role="status">{message}</p>
   </section>;

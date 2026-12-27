@@ -52,7 +52,7 @@ async function recommendRooms(req, res) {
 
   try {
     const rooms = await Room.find({ available: true, capacity: { $gte: capacity }, type })
-      .select("name building floor capacity type facilities equipment maintenanceHold blocks opens closes archived available createdAt updatedAt")
+      .select("name building floor capacity type facilities equipment maintenanceHold blocks opens closes buildingOpens buildingCloses archived available createdAt updatedAt")
       .lean();
     if (rooms.length === 0) {
       return res.json({ recommendations: [], count: 0, message: "No rooms match the requested capacity and room type." });
@@ -76,7 +76,7 @@ async function recommendRooms(req, res) {
       CampusClass.find({ $or:[{room:{$in:roomIds},day:weekday},{"changes.date":date},{day:{$nin:WEEKDAYS}}] })
         .select("room day startTime endTime changes term")
         .lean(),
-      Complaint.distinct("room", { room: { $in: roomIds }, status: { $ne: "Closed" } }),
+      Complaint.distinct("room", { blocksRoom:{$ne:false},room: { $in: roomIds }, status: { $ne: "Closed" } }),
     ]);
 
     const unavailableIds = new Set(activeComplaintRoomIds.map((id) => id.toString()));

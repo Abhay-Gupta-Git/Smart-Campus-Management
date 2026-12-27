@@ -2,7 +2,7 @@ const Room = require("../models/Room");
 const Complaint = require("../models/Complaint");
 const { runTransaction, lockRoomReference } = require("../utils/transactions");
 
-/** Rebuild the hold from stored equipment condition and every non-closed room issue. */
+/** Rebuild the hold from stored equipment condition and unresolved operational holds. */
 async function recomputeRoomMaintenanceState(roomId, { session, roomAlreadyLocked = false } = {}) {
   const recompute = async (activeSession) => {
     if (!roomAlreadyLocked && !await lockRoomReference(Room, roomId, activeSession)) return null;
@@ -11,7 +11,7 @@ async function recomputeRoomMaintenanceState(roomId, { session, roomAlreadyLocke
     if (!room) return null;
 
     const unresolvedComplaintCount = await Complaint.countDocuments({
-      room: room._id,
+      room: room._id, blocksRoom:{$ne:false},
       status: { $ne: "Closed" },
     }).session(activeSession);
     const faultyEquipment = (room.equipment || [])

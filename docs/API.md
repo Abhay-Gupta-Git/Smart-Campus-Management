@@ -1,5 +1,28 @@
 # CampusOS Backend API Reference
 
+## Mission 02 scheduling additions
+
+All paths below start with /api and require a bearer token. Dates use YYYY-MM-DD and clock times use HH:mm in campus time (India). Refresh after HTTP 409 and review the new proposal before retrying. See [workflow and evidence](MISSION02.md).
+
+| Method and path | Access and contract |
+|---|---|
+| GET /rooms/buildings | Authenticated inventory, including buildings derived from legacy rooms |
+| POST /rooms/buildings | Admin sends name, opens, closes, access and floors array with number and label |
+| PATCH /rooms/buildings/:id | Admin sends edited building with current revision. Cannot archive an occupied site or remove an occupied floor |
+| POST /classes/terms | Admin creates a term, posts term and group, or saves term and csv to get a private draft ID |
+| POST /classes/allocation | Admin sends term, draft and csv. Add replace (published draft ID) and effective for a replacement. Inspect before and the proposed allocation. Repeat with returned confirmation to publish |
+| POST /classes/allocation with scenario | Admin sends csv, term and scenario containing action (disable, clone, capacity, hours or size), room when applicable, capacity or opens and closes. Returns baseline and proposed without publishing |
+| POST /classes/:id/substitute | Admin sends date to get choices, then date, faculty and version to commit |
+| POST /bookings/:id/repair | Admin sends {} to preview, then version and one returned choice to confirm |
+| GET /attendance/:id/roster?date=2031-01-15 | Admin or teacher for this occurrence. ID is a class ID |
+| POST /attendance/:id/roster?date=2031-01-15 | Same access. Send version and marks array of student ID (student), status and original updatedAt for existing marks. Maximum 1000 distinct students |
+| GET /attendance/summary | Student's own subject totals |
+| GET /classes/demand?date=2031-01-08&days=7 | Admin. 1 to 31 days of demand, marks, workload and buildings |
+| GET /live | Authenticated event stream. Use fetch with Authorization header. Refetch authorized records on schedule, inbox or attendance. Reconnect after one minute |
+
+CSV accepts up to 100 rows with courseCode, section, faculty, day, startTime, endTime, capacity, type, equipment, room and students columns. An optional meeting column distinguishes sessions. See [executable examples](../backend/scripts/productScenario.js).
+
+
 This reference describes the Express routes currently mounted by `backend/server.js`. It is based on the route handlers, middleware, controllers and Mongoose schemas in this repository. It does not describe planned routes.
 
 ## Contents

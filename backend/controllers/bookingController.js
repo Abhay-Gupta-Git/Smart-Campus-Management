@@ -81,6 +81,7 @@ async function createBooking(req, res) {
         : "This time overlaps a scheduled class in the room." };
 
       const [booking] = await Booking.create([{
+        requirements:{capacity:room.capacity,type:room.type,equipment:[...new Set([...room.facilities,...room.equipment.filter(e=>e.status==="Working").map(e=>e.type)])]},
         room: room._id,
         date: req.body.date,
         startTime: req.body.startTime,
@@ -221,6 +222,11 @@ async function decideBooking(req, res) {
         return;
       }
       if (status === "Approved") {
+        await User.updateOne({_id:booking.bookedBy},{$inc:{referenceVersion:1}},{session});
+        const required=booking.requirements;
+        if(required&&(required.capacity>room.capacity||required.type!==room.type||required.equipment.some(k=>![...room.facilities,...room.equipment.filter(e=>e.status==="Working").map(e=>e.type)].includes(k)))){
+          result={code:409,message:"Room no longer meets reservation requirements."};return;
+        }
         const maintenanceBlock = await roomMaintenanceBlock(room, session, booking);
         if (maintenanceBlock) {
           result = { code: 409, message: maintenanceBlock };

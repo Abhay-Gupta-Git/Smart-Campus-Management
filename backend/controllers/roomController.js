@@ -33,6 +33,7 @@ function invalidId(id) {
 }
 
 function sendRoomError(res, error) {
+  if(error.locationError)return res.status(409).json({message:error.message});
   if (isTransactionUnsupported(error)) return res.status(503).json({ message: "Room deletion requires MongoDB transaction support. Configure MongoDB as a replica set and retry." });
   if (error.code === 11000) {
     return res.status(409).json({ message: "A room with this number already exists in this building." });
@@ -184,7 +185,7 @@ async function createRoom(req, res) {
     const duplicate = await Room.findOne({ name: payload.name, building: payload.building })
       .collation({ locale: "en", strength: 2 });
     if (duplicate) return res.status(409).json({ message: "A room with this number already exists in this building." });
-    const room = await Room.create(payload);
+    const room = await runTransaction(session=>require("./buildingController").attach(new Room(payload),session));
     await recordActivity({ actor: req.user.id, action: "Room created", entityType: "room", entityId: room._id, summary: `Created ${room.name} in ${room.building}.` });
     return res.status(201).json(room);
   } catch (error) {
@@ -207,10 +208,22 @@ async function updateRoom(req, res) {
       _id: { $ne: room._id },
     }).collation({ locale: "en", strength: 2 });
     if (duplicate) return res.status(409).json({ message: "A room with this number already exists in this building." });
-    Object.assign(room, payload);
-    await room.save();
-    await recordActivity({ actor: req.user.id, action: "Room updated", entityType: "room", entityId: room._id, summary: `Updated ${room.name} in ${room.building}.` });
-    return res.json(room);
+    const saved=await runTransaction(async session=>{
+      const current=await Room.findById(room._id).select("+history").session(session);
+      if(!current || !validRoom(payload,current.toObject()))throw Object.assign(new Error("Room changed. Reload before editing."),{locationError:true});
+      const until=require("../services/calendar").today();
+      if(!current.history.some(h=>h.until===until)){
+        const {capacity,type,building,floor,name,archived,available,opens,closes,buildingOpens,buildingCloses,facilities}=current.toObject();
+        current.history.push({until,capacity,type,building,floor,name,archived,available,opens,closes,buildingOpens,buildingCloses,facilities});
+      }
+      Object.assign(current,payload);
+      if(current.archived)current.available=false;
+      const updated=await require("./buildingController").attach(current,session);
+      const result=updated.toJSON();delete result.history;
+      return result;
+    });
+    await recordActivity({ actor: req.user.id, action: "Room updated", entityType: "room", entityId: room._id, summary: `Updated ${saved.name} in ${saved.building}.` });
+    return res.json(saved);
   } catch (error) {
     return sendRoomError(res, error);
   }
@@ -230,8 +243,8 @@ async function deleteRoom(req, res) {
       );
       if (!lock.matchedCount) return { status: 404, message: "Room not found" };
 
-      const classes = await CampusClass.countDocuments({$or:[{room:room._id},{"changes.room":room._id}]}).session(session);
-      const bookings = await Booking.countDocuments({ room: room._id }).session(session);
+      const classes = await CampusClass.countDocuments({$or:[{room:room._id},{"changes.room":room._id},{"roomHistory.room":room._id}]}).session(session);
+      const bookings = await Booking.countDocuments({$or:[{room:room._id},{"previousSlots.room":room._id}]}).session(session);
       const maintenanceComplaints = await Complaint.countDocuments({ room: room._id }).session(session);
       const inspections = room.inspectionHistory.length || Number(room.equipment.some((item) => item.inspectedAt || item.inspectedBy));
       const references = { classes, bookings, inspections, maintenanceComplaints };
