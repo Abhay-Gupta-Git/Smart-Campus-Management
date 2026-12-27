@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+﻿const mongoose = require("mongoose");
 const CampusClass = require("../models/CampusClass");
 const Room = require("../models/Room");
 const User = require("../models/User");
@@ -70,6 +70,7 @@ async function validateAssignments(details, session) {
   if (!room) {
     return { error: "Select an existing room" };
   }
+  if (maxEnrollment > room.capacity) return { error: "Class capacity exceeds room seats", status: 409 };
   const roomBlock = await roomMaintenanceBlock(room, session);
   if (roomBlock) return { error: roomBlock, status: 409 };
 

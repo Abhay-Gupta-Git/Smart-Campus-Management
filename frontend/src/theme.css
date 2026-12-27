@@ -1,25 +1,25 @@
 :root {
   font-family: var(--font-body);
   color: #172b4d;
-  background: #f1f5f9;
+  background: #f7f8fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --font-body: "DM Sans", sans-serif;
   --font-heading: "Manrope", sans-serif;
-  --brand: #2457c5;
-  --brand-dark: #1d439a;
-  --brand-soft: #e8effd;
+  --brand: #5b5bd6;
+  --brand-dark: #4141aa;
+  --brand-soft: #eeeeff;
   --tone-brand: #2457c5;
   --tone-success: #16805f;
   --tone-warning: #a96f1c;
   --tone-danger: #b34355;
   --tone-info: #3f78bf;
   --tone-neutral: #64748b;
-  --ink: #172b4d;
-  --muted: #475569;
-  --line: #cbd5e1;
+  --ink: #20212b;
+  --muted: #747583;
+  --line: #e7e7ec;
   --surface: #fff;
-  --canvas: #f1f5f9;
+  --canvas: #f7f8fa;
   --radius-sm: 7px;
   --radius-md: 10px;
   --radius-lg: 13px;
@@ -28,7 +28,20 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
-  --shadow-card: 0 1px 2px rgb(23 43 77 / 5%), 0 8px 22px rgb(23 43 77 / 7%);
+  --shadow-card: 0 1px 2px rgb(20 20 40 / 3%), 0 8px 24px rgb(20 20 40 / 4%);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ececf2;
+  --muted: #a1a2b0;
+  --line: #30313d;
+  --surface: #20212a;
+  --canvas: #17181f;
+  --brand-soft: #2b2b48;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 18%), 0 8px 24px rgb(0 0 0 / 12%);
+  background: var(--canvas);
+  color: var(--ink);
 }
 
 * {

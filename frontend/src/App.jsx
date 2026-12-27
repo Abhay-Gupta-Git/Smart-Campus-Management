@@ -13,6 +13,9 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  Sun,
+  Moon,
+  Command,
   Megaphone,
   Menu,
   MessageSquareWarning,
@@ -241,6 +244,9 @@ function normalizeRecommendationPayload(payload) {
 }
 
 function App() {
+  const [theme, setTheme] = useState(() => localStorage.getItem("campusos-theme") || "light");
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("campusos-sidebar") === "collapsed");
   const [token, setToken] = useState(localStorage.getItem("token") || "");
   const [user, setUser] = useState(null);
   const [sessionReady, setSessionReady] = useState(
@@ -271,6 +277,20 @@ function App() {
   const activeListRequest = useRef(null);
   const dashboardRefreshRequest = useRef(null);
   const logoutPending = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("campusos-theme", theme);
+  }, [theme]);
+  useEffect(() => { localStorage.setItem("campusos-sidebar", sidebarCollapsed ? "collapsed" : "expanded"); }, [sidebarCollapsed]);
+  useEffect(() => {
+    const onKey = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setCommandOpen((open) => !open); }
+      if (event.key === "Escape") setCommandOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const clearRestoredSession = () => {
@@ -606,7 +626,7 @@ function App() {
   const canCreateRecord = canCreateResource(page, user?.role);
 
   return (
-    <div className="app">
+    <div className={`app ${sidebarCollapsed ? "app-collapsed" : ""}`}>
       <Sidebar
         activePage={page}
         dashboard={dashboard}
@@ -614,6 +634,8 @@ function App() {
         onNavigate={navigateToPage}
         onLogout={handleLogout}
         isOpen={isSidebarOpen}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
         onClose={() => setIsSidebarOpen(false)}
       />
 
@@ -628,6 +650,8 @@ function App() {
           isSidebarOpen={isSidebarOpen}
           onNavigateNotification={navigateToNotification}
           onLogout={handleLogout}
+          onToggleTheme={() => setTheme((value) => value === "light" ? "dark" : "light")}
+          theme={theme}
         />
 
         <section className="content">
@@ -771,6 +795,7 @@ function App() {
           )}
         </section>
       </main>
+      {commandOpen && <CommandDialog pages={navigationItems.map(([label]) => label)} onClose={() => setCommandOpen(false)} onNavigate={(target) => { setCommandOpen(false); navigateToPage(target); }} />}
 
       {isModalOpen && (
         <RecordModal
@@ -800,7 +825,7 @@ function App() {
   );
 }
 
-function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, onClose }) {
+function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, onClose, collapsed, onToggleCollapse }) {
   const role = user?.role || "student";
   const allowedPages = {
     admin: [
@@ -837,7 +862,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
   return (
     <>
     {isOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={onClose} />}
-    <aside id="campus-sidebar" className={`sidebar ${isOpen ? "sidebar-open" : ""}`} aria-label="Primary navigation">
+    <aside id="campus-sidebar" className={`sidebar ${isOpen ? "sidebar-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`} aria-label="Primary navigation">
       <div className="brand">
         <b className="brandmark">
           <Building2 size={20} />
@@ -848,7 +873,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
         </span>
       </div>
 
-      <div className="section-label">WORKSPACE</div>
+      <div className="sidebar-workspace"><div className="section-label">WORKSPACE</div><button className="collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}><Menu size={16}/></button></div>
 
       <nav className="primary-nav" aria-label="Workspace">
         {navigationItems
@@ -862,6 +887,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
             >
               <Icon size={18} />
               {label}
+              {collapsed && <span className="nav-tooltip">{label}</span>}
               {label === "Complaints" && dashboard.openComplaints > 0 && (
                 <i>{dashboard.openComplaints}</i>
               )}
@@ -893,7 +919,7 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
   );
 }
 
-function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen, onNavigateNotification, onLogout }) {
+function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen, onNavigateNotification, onLogout, onToggleTheme, theme }) {
   const searchInput = useRef(null);
   const accountMenuRef = useRef(null);
   const accountButtonRef = useRef(null);
@@ -937,6 +963,7 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
       </div>
 
       <div className="head-actions">
+        <button className="theme-toggle" onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>{theme === "light" ? <Moon size={17}/> : <Sun size={17}/>}</button>
         <div className="search">
           <Search size={16} />
           <input
@@ -966,6 +993,12 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
       </div>
     </header>
   );
+}
+
+function CommandDialog({ pages, onClose, onNavigate }) {
+  const [query, setQuery] = useState("");
+  const matches = pages.filter((label) => label.toLowerCase().includes(query.toLowerCase()));
+  return <div className="command-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="command-dialog" role="dialog" aria-modal="true" aria-label="CampusOS search"><div className="command-search"><Search size={18}/><input autoFocus placeholder="Search pages and campus records…" value={query} onChange={(event) => setQuery(event.target.value)}/><kbd>ESC</kbd></div><p className="command-label">NAVIGATION</p><div className="command-results">{matches.map((label) => <button key={label} onClick={() => onNavigate(label)}><span>{label}</span><Command size={14}/></button>)}{!matches.length && <div className="command-empty">No matching pages</div>}</div><footer>Use <kbd>↑</kbd> <kbd>↓</kbd> to browse · <kbd>Enter</kbd> to open</footer></section></div>;
 }
 
 function NotificationBell({ token, onNavigate }) {
@@ -1884,6 +1917,10 @@ function DashboardPage({ dashboard, dashboardError, isLoading, onNavigate, onRet
   return (
     <>
       {dashboardError && <div className="error" role="alert">{dashboardError} <button className="secondary" onClick={onRetry}>Retry</button></div>}
+      {dashboard.role === "admin" && <section className="command-centre"><div><span className="command-centre-kicker"><span className="auth-live-dot"/> CAMPUS OPERATIONS</span><h2>Command centre</h2><p>Live operational signals from your campus records.</p></div><div className="command-actions"><button onClick={() => onNavigate("Classrooms")}><DoorOpen size={16}/> Rooms</button><button onClick={() => onNavigate("Room bookings")}><CalendarDays size={16}/> Bookings</button><button onClick={() => onNavigate("Complaints")}><Wrench size={16}/> Maintenance</button></div></section>}
+      {dashboard.role === "student" && <section className="role-welcome"><span>STUDENT PORTAL</span><h2>Your campus, at a glance.</h2><p>Your schedule, attendance, and campus updates in one place.</p></section>}
+      {dashboard.role === "faculty" && <section className="role-welcome"><span>FACULTY WORKSPACE</span><h2>Your teaching day.</h2><p>Classes, attendance, and campus activity for your assignments.</p></section>}
+      {dashboard.role === "technician" && <section className="role-welcome"><span>FACILITIES OPERATIONS</span><h2>Maintenance queue.</h2><p>Assigned work and verification status from your tickets.</p></section>}
       <div className={`cards dashboard-cards dashboard-${dashboard.role || "loading"}`}>
         {isLoading ? Array.from({ length: dashboard.role === "admin" ? 9 : dashboard.role === "technician" ? 4 : 4 }, (_, index) => <div className="card card-skeleton" key={index}><i /><i /><i /></div>) : cards.map(([label, value, Icon, color]) => (
           <MetricCard
@@ -2779,12 +2816,15 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [formValues, setFormValues] = useState({ role: "student" });
   const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
     setMessage("");
 
     try {
+      setSubmitting(true);
       const action = isRegistering ? "register" : "login";
       const response = await fetch(`${API_URL}/auth/${action}`, {
         method: "POST",
@@ -2811,6 +2851,8 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
       onLogin(result.token, result.user);
     } catch (error) {
       setMessage(error.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -2819,7 +2861,8 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
   }
 
   return (
-    <div className="auth">
+    <div className="auth auth-revolution">
+      <aside className="auth-story"><div className="auth-story-brand"><span className="brandmark"><Building2 size={19}/></span><strong>Campus<span>OS</span></strong></div><div className="auth-story-copy"><span className="auth-eyebrow">THE UNIVERSITY OPERATING SYSTEM</span><h2>Every part of campus,<br/><em>working in sync.</em></h2><p>One secure workspace for the people, places, and operations that keep your university moving.</p><div className="auth-story-foot"><span className="auth-live-dot"/> Secure campus access <span>·</span> Role-aware by design</div></div><div className="auth-story-mark" aria-hidden="true">C</div></aside>
       <form className="auth-card" onSubmit={handleSubmit}>
         <div className="brand authbrand">
           <b className="brandmark">
@@ -2831,18 +2874,17 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
           </span>
         </div>
 
-        <label>CAMPUS MANAGEMENT, SIMPLIFIED</label>
         <h1>{isRegistering ? "Create your account" : "Welcome back"}</h1>
-        <p>Sign in to manage your campus workspace.</p>
+        <p>{isRegistering ? "Create your student account to get started." : "Sign in to continue to your workspace."}</p>
 
         {logoutMessage && <div className="error" role="alert">{logoutMessage}</div>}
 
-        {message && <div className="error">{message}</div>}
+        {message && <div className={message.startsWith("Account created") ? "success" : "error"} role="status">{message}</div>}
 
         {isRegistering && (
           <label>
             Full name
-            <input
+            <input autoComplete="name"
               name="name"
               required
               placeholder="Alex Morgan"
@@ -2853,7 +2895,7 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
 
         <label>
           Email address
-          <input
+          <input autoComplete="email"
             name="email"
             required
             type="email"
@@ -2864,15 +2906,16 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
 
         <label>
           Password
-          <input
+          <div className="password-field"><input
             name="password"
             required
             minLength={isRegistering ? 12 : undefined}
             maxLength="72"
-            type="password"
+            type={showPassword ? "text" : "password"}
+            autoComplete={isRegistering ? "new-password" : "current-password"}
             placeholder={isRegistering ? "At least 12 characters" : "Your password"}
             onChange={updateField}
-          />
+          /><button type="button" className="password-reveal" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div>
         </label>
 
         {isRegistering && (
@@ -2889,8 +2932,8 @@ function AuthenticationPage({ onLogin, logoutMessage }) {
           </>
         )}
 
-        <button className="primary submit">
-          {isRegistering ? "Create account" : "Sign in"}
+        <button className="primary submit" disabled={submitting}>
+          {submitting ? "Please wait…" : isRegistering ? "Create account" : "Sign in"}
         </button>
 
         <div className="switch">

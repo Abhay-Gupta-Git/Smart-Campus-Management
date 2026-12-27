@@ -73,4 +73,4 @@ async function approvedBookingConflictForClass({ roomId, day, startTime, endTime
   return { conflict: false, invalidSchedule: false };
 }
 
-module.exports = { roomMaintenanceBlock, classConflictForBooking, approvedBookingConflictForClass };
+module.exports = { weekdays, weekdayForDate, isValidTime, intervalsOverlap, equipmentHasFault, roomMaintenanceBlock, classConflictForBooking, approvedBookingConflictForClass };
