@@ -111,6 +111,8 @@ async function markAttendance(req, res) {
         return { status: 403, message: "Student is not enrolled in this class" };
       }
 
+      if (!require("../services/calendar").occurrence(campusClass.toObject(),date))
+        return { status:409,message:"No active lecture on this date." };
       const record = await Attendance.findOneAndUpdate(
         { campusClass: classId, student: studentId, date },
         { $set: { status, markedBy: req.user.id } },

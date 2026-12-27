@@ -6,6 +6,8 @@ const { protect, authorizeRoles } = require("../middleware/authMiddleware");
 const router = express.Router();
 
 router.use(protect);
+router.post("/:id/blocks", authorizeRoles("admin"), require("../controllers/blockController"));
+router.get("/:id/week",require("../controllers/calendarController").roomWeek);
 router.get("/recommendations", recommendRooms);
 router.post("/:id/maintenance/recompute", authorizeRoles("admin"), roomController.recomputeMaintenance);
 router.patch("/:id/inspection", authorizeRoles("admin", "faculty", "technician"), roomController.inspectRoom);

@@ -1,4 +1,5 @@
-const { weekdays, isValidTime, intervalsOverlap, equipmentHasFault } = require("../utils/scheduleAvailability");
+const { blocked, weekdays, isValidTime, intervalsOverlap, equipmentHasFault } = require("../utils/scheduleAvailability");
+const {weeklyChanges,teaches,shift,weekday,today} = require("./calendar");
 const columns = ["courseCode","section","faculty","day","startTime","endTime","capacity","type","equipment","room","students"];
 
 function parse(csv) {
@@ -23,35 +24,47 @@ function parse(csv) {
 }
 
 function overlaps(a,b) {
-  return a.day === b.day && (!isValidTime(b.startTime) || !isValidTime(b.endTime) || b.startTime >= b.endTime ||
-    intervalsOverlap(a.startTime,a.endTime,b.startTime,b.endTime));
+  if (a.day !== b.day) return false;
+  if (!isValidTime(b.startTime) || !isValidTime(b.endTime) || b.startTime>=b.endTime) return true;
+  if (!intervalsOverlap(a.startTime,a.endTime,b.startTime,b.endTime)) return false;
+  if (b.date && !teaches(a.term,b.date,a.startTime,a.endTime)) return false;
+  if (!b.date && (a.term || b.term)) {
+    let date = [today(),a.term?.start,b.term?.start].filter(Boolean).sort().pop();
+    const end = [a.term?.end,b.term?.end].filter(Boolean).sort()[0];
+    while (date <= end && (weekday(date) !== a.day || !teaches(a.term,date,a.startTime,a.endTime) ||
+      !teaches(b.term,date,b.startTime,b.endTime) || b.changes?.some(x => x.date === date))) date = shift(date,1);
+    if (date > end) return false;
+  }
+  return true;
 }
 
-function allocate(rows,{rooms,classes,users,bookings,holds}) {
+function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
   const accounts = new Map(users.map(u => [u.email,u]));
-  const busy = [...classes];
+  const busy = [...classes,...weeklyChanges(classes)];
   const results = rows.map(r => {
     const result = {line:r.line, label:r.courseCode+" / "+r.section};
     const fail = error => ({...result,error});
     if (r.error) return fail(r.error);
-    const subject = classes.find(c => c.courseCode === r.courseCode);
+    const subject = r.original || classes.find(c => c.courseCode === r.courseCode);
     if (!subject) return fail("Unknown course code");
     if (classes.some(c => c.courseCode === r.courseCode && c.section === r.section) ||
       rows.some(other => other !== r && other.courseCode === r.courseCode && other.section === r.section)) return fail("Duplicate course section");
     const teacher = accounts.get(r.faculty);
     if (teacher?.role !== "faculty" || (subject.department && teacher.department !== subject.department)) return fail("Check faculty email and department");
     if (r.students.some(email => accounts.get(email)?.role !== "student")) return fail("Unknown student email");
-    const entry = {courseName:subject.courseName, courseCode:r.courseCode, section:r.section, department:teacher.department,
+    const entry = {studyGroup:r.studyGroup,term:r.term,requiredType:r.type,requiredEquipment:r.equipment,courseName:subject.courseName, courseCode:r.courseCode, section:r.section, department:teacher.department,
       faculty:String(teacher._id), enrolledStudents:r.students.map(e => String(accounts.get(e)._id)),
       day:r.day,startTime:r.startTime,endTime:r.endTime,maxEnrollment:+r.capacity};
-    let options = rooms.filter(room => !r.room || String(room._id) === r.room);
+    if(absences.some(a=>String(a.faculty)===entry.faculty&&overlaps(entry,a)))return fail("Faculty unavailable");
+    let options = rooms.filter(room => (!r.room || String(room._id) === r.room) && String(room._id) !== String(r.original?.room));
+    if (r.original) result.previous = String(r.original.room);
     if (!options.length) return fail("No matching room");
     options = options.filter(room => room.capacity >= +r.capacity);
     if (!options.length) return fail("Insufficient seats");
     options = options.filter(room => (!r.type || room.type === r.type) && r.equipment.every(item =>
       [...room.facilities,...room.equipment.filter(e => e.status === "Working").map(e => e.type)].some(v => v.toLowerCase() === item)));
     if (!options.length) return fail("Room type or equipment mismatch");
-    options = options.filter(room => room.available && !room.maintenanceHold && !equipmentHasFault(room) && !holds.has(String(room._id)));
+    options = options.filter(room => room.available && !blocked(room,r) && !room.maintenanceHold && !equipmentHasFault(room) && !holds.has(String(room._id)));
     if (!options.length) return fail("Closed or under maintenance");
     options = options.filter(room => !bookings.some(b => String(b.room) === String(room._id) && overlaps(r,b)));
     if (!options.length) return fail("Approved reservation");
@@ -73,6 +86,8 @@ function allocate(rows,{rooms,classes,users,bookings,holds}) {
     if (x.error) delete x.entry;
     else {
       x.entry.room = String(room._id);
+      x.roomCapacity=room.capacity;
+      x.roomType=room.type;
       x.location = room.building+" · "+room.name;
       busy.push(x.entry);
     }

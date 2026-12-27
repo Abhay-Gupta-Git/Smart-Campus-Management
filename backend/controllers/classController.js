@@ -63,6 +63,8 @@ async function validateAssignments(details, session) {
   if (!faculty) {
     return { error: "Select an existing faculty account" };
   }
+  const absences=await require("../models/FacultyBlock").find({faculty:faculty._id,cancelledAt:null,date:{$gte:require("../services/calendar").today()},startTime:{$lt:details.endTime},endTime:{$gt:details.startTime}}).session(session).lean();
+  if(absences.some(a=>require("../services/calendar").weekday(a.date)===details.day))return {error:"Faculty unavailable",status:409};
   if (details.department && details.department.trim() !== (faculty.department || "")) {
     return { error: "Class department must match the assigned faculty member's department" };
   }
@@ -71,7 +73,13 @@ async function validateAssignments(details, session) {
     return { error: "Select an existing room" };
   }
   if (maxEnrollment > room.capacity) return { error: "Class capacity exceeds room seats", status: 409 };
-  const roomBlock = await roomMaintenanceBlock(room, session);
+  const amenities = new Set([...room.facilities,...room.equipment.filter(item => item.status === "Working").map(item => item.type)]
+    .map(value => value.toLowerCase()));
+  if ((details.requiredType && details.requiredType !== room.type) ||
+      details.requiredEquipment?.some(item => !amenities.has(item.toLowerCase()))) {
+    return { error: "Room does not meet the imported type or equipment requirements", status: 409 };
+  }
+  const roomBlock = await roomMaintenanceBlock(room, session, details);
   if (roomBlock) return { error: roomBlock, status: 409 };
 
   const bookingConflict = await approvedBookingConflictForClass({
@@ -114,7 +122,7 @@ async function validateAssignments(details, session) {
 
 async function findScheduleConflict(details, excludedId, session) {
   const filter = {
-    $or: [{ room: details.room }, { faculty: details.faculty }],
+    $or: [{ room: details.room }, { faculty: details.faculty }, {'changes.room':details.room}],
   };
 
   if (excludedId) {
@@ -122,10 +130,10 @@ async function findScheduleConflict(details, excludedId, session) {
   }
 
   const schedules = await CampusClass.find(filter)
-    .select("courseName courseCode section day startTime endTime")
+    .select("courseName courseCode section day startTime endTime changes room faculty")
     .session(session)
     .lean();
-  for (const schedule of schedules) {
+  for (const schedule of [...schedules,...require("../services/calendar").weeklyChanges(schedules)]) {
     if (!validDays.includes(schedule.day)) return { invalidSchedule: true };
     if (schedule.day !== details.day) continue;
     if (!isValidTime(schedule.startTime) || !isValidTime(schedule.endTime) || schedule.startTime >= schedule.endTime) return { invalidSchedule: true };
@@ -139,12 +147,12 @@ async function findStudentScheduleConflict(details, studentIds, excludedId, sess
   const filter = { enrolledStudents: { $in: studentIds } };
   if (excludedId) filter._id = { $ne: excludedId };
   const scheduledClasses = await CampusClass.find(filter)
-    .select("courseName courseCode section day startTime endTime enrolledStudents")
+    .select("courseName courseCode section day startTime endTime enrolledStudents changes")
     .session(session)
     .lean();
   const studentSet = new Set(studentIds.map(String));
 
-  for (const scheduledClass of scheduledClasses) {
+  for (const scheduledClass of [...scheduledClasses,...require("../services/calendar").weeklyChanges(scheduledClasses)]) {
     const sharesStudent = (scheduledClass.enrolledStudents || []).some((id) => studentSet.has(String(id)));
     if (!sharesStudent) continue;
     if (!validDays.includes(scheduledClass.day) || !isValidTime(scheduledClass.startTime) || !isValidTime(scheduledClass.endTime) || scheduledClass.startTime >= scheduledClass.endTime) {
@@ -202,8 +210,9 @@ async function listClasses(req, res) {
     const sort = readSort(req, res, ["courseName", "courseCode", "section", "day", "startTime", "endTime", "createdAt"], "day");
     if (sort === false) return;
     if (req.query.includeStudents !== undefined && !["true", "false"].includes(req.query.includeStudents)) return res.status(400).json({ message: "includeStudents must be true or false." });
-    const includeStudents = req.query.includeStudents !== "false";
+    const includeStudents = req.user.role !== "student" && req.query.includeStudents !== "false";
     const query = CampusClass.find(filter).sort(sort);
+    if (req.user.role==="student") query.select("-enrolledStudents");
     const classes = await executeListQuery({ query: includeStudents ? classPopulation(query, req.user.role === "admin") : query.populate("faculty", "name department").populate("room", "name building capacity type equipment maintenanceHold"), Model: CampusClass, filter, pagination, res });
 
     return res.json(classes);
@@ -335,6 +344,7 @@ async function updateClass(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid class ID." });
     const result = await runTransaction(async (session) => {
       const campusClass = await CampusClass.findById(req.params.id).session(session);
+      if (campusClass?.term || campusClass?.changes?.length) return {status:409,message:"Use the calendar to change a dated or term-based class."};
       if (!campusClass) return { status: 404, message: "Class not found" };
       const enrolledStudents = [...new Set(body.enrolledStudents === undefined ? campusClass.enrolledStudents : body.enrolledStudents)];
       if (enrolledStudents.some((studentId) => !mongoose.isValidObjectId(studentId))) {
@@ -350,7 +360,8 @@ async function updateClass(req, res) {
       }
       if (!await lockRoomReference(Room, body.room, session)) return { status: 400, message: "Select an existing room" };
 
-      const assignments = await validateAssignments({ ...body, maxEnrollment, enrolledStudents }, session);
+      const assignments = await validateAssignments({ ...body, maxEnrollment, enrolledStudents,
+        requiredType: campusClass.requiredType, requiredEquipment: campusClass.requiredEquipment }, session);
       if (assignments.error) return { status: assignments.status || 400, message: assignments.error };
       const scheduleConflict = await findScheduleConflict(body, req.params.id, session);
       if (scheduleConflict) {
@@ -414,6 +425,7 @@ async function deleteClass(req, res) {
     const result = await runTransaction(async (session) => {
       const campusClass = await CampusClass.findById(req.params.id).session(session);
       if (!campusClass) return { status: 404, message: "Class not found" };
+      if (campusClass.term || campusClass.changes?.length) return {status:409,message:"Use calendar cancellation to preserve schedule history."};
       const lock = await CampusClass.updateOne(
         { _id: campusClass._id },
         { $inc: { referenceVersion: 1 } },

@@ -32,6 +32,11 @@ const campusClassSchema = new mongoose.Schema(
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
     maxEnrollment: { type: Number, default: 60, min: 1 },
+    studyGroup:{code:String,program:String,department:String},
+    term: mongoose.Schema.Types.Mixed,
+    changes: [{date:String,requirements:[String],kind:{type:String,enum:["cancel","move","extra"]},room:{type:mongoose.Schema.Types.ObjectId,ref:"Room"},startTime:String,endTime:String}],
+    requiredType: String,
+    requiredEquipment: [String],
     enrolledStudents: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     referenceVersion: { type: Number, default: 0, select: false },
   },
@@ -44,4 +49,5 @@ campusClassSchema.index({ enrolledStudents: 1, day: 1, startTime: 1 });
 campusClassSchema.index({ day: 1, room: 1, startTime: 1, endTime: 1 });
 campusClassSchema.index({ room: 1 });
 
+campusClassSchema.index({"changes.date":1,"changes.room":1});
 module.exports = mongoose.model("CampusClass", campusClassSchema);

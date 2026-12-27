@@ -1,4 +1,5 @@
 const Booking = require("../models/Booking");
+const { blocked } = require("../utils/scheduleAvailability");
 const CampusClass = require("../models/CampusClass");
 const Complaint = require("../models/Complaint");
 const Room = require("../models/Room");
@@ -10,7 +11,7 @@ function validDate(date) {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const parsed = new Date(`${date}T00:00:00.000Z`);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date &&
-    date >= new Date().toISOString().slice(0, 10);
+    date >= require("../services/calendar").today();
 }
 
 function validTime(time) {
@@ -51,13 +52,14 @@ async function recommendRooms(req, res) {
 
   try {
     const rooms = await Room.find({ available: true, capacity: { $gte: capacity }, type })
-      .select("name building floor capacity type facilities equipment maintenanceHold available createdAt updatedAt")
+      .select("name building floor capacity type facilities equipment maintenanceHold blocks opens closes archived available createdAt updatedAt")
       .lean();
     if (rooms.length === 0) {
       return res.json({ recommendations: [], count: 0, message: "No rooms match the requested capacity and room type." });
     }
 
     const healthyRooms = rooms.filter((room) => {
+      if (blocked(room,{date,startTime,endTime})) return false;
       if (room.maintenanceHold === true || (room.equipment != null && !Array.isArray(room.equipment))) return false;
       return !(room.equipment || []).some((item) => !item || item.status !== "Working");
     });
@@ -71,8 +73,8 @@ async function recommendRooms(req, res) {
       Booking.find({ room: { $in: roomIds }, date, status: "Approved" })
         .select("room startTime endTime")
         .lean(),
-      CampusClass.find({ room: { $in: roomIds }, $or: [{ day: weekday }, { day: { $nin: WEEKDAYS } }] })
-        .select("room day startTime endTime")
+      CampusClass.find({ $or:[{room:{$in:roomIds},day:weekday},{"changes.date":date},{day:{$nin:WEEKDAYS}}] })
+        .select("room day startTime endTime changes term")
         .lean(),
       Complaint.distinct("room", { room: { $in: roomIds }, status: { $ne: "Closed" } }),
     ]);
@@ -81,12 +83,14 @@ async function recommendRooms(req, res) {
     for (const booking of approvedBookings) {
       if (conflictsWithRequestedTime(booking, startTime, endTime)) unavailableIds.add(booking.room.toString());
     }
-    for (const schedule of classSchedules) {
+    for (const base of classSchedules) {
+      const schedule = WEEKDAYS.includes(base.day) ? require("../services/calendar").occurrence(base,date) : base;
+      if (!schedule) continue;
       if (!WEEKDAYS.includes(schedule.day)) {
         unavailableIds.add(schedule.room.toString());
         continue;
       }
-      if (schedule.day !== weekday) continue;
+
       if (conflictsWithRequestedTime(schedule, startTime, endTime)) unavailableIds.add(schedule.room.toString());
     }
 

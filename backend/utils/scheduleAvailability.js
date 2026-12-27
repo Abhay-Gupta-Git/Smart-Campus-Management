@@ -1,3 +1,4 @@
+const {today: campusToday,occurrence} = require("../services/calendar");
 const Booking = require("../models/Booking");
 const CampusClass = require("../models/CampusClass");
 const Complaint = require("../models/Complaint");
@@ -25,7 +26,16 @@ function equipmentHasFault(room) {
   return (room.equipment || []).some((item) => !item || item.status !== "Working");
 }
 
-async function roomMaintenanceBlock(room, session) {
+function blocked(room, slot) {
+  const today = campusToday();
+  if (room.archived || (room.opens && slot.startTime<room.opens) || (room.closes && slot.endTime>room.closes)) return true;
+  return (room.blocks || []).some(b => !b.cancelledAt &&
+    (slot.date ? b.date === slot.date : b.date >= today && weekdayForDate(b.date) === slot.day &&
+      require("../services/calendar").teaches(slot.term,b.date,slot.startTime,slot.endTime)) &&
+    intervalsOverlap(slot.startTime,slot.endTime,b.startTime,b.endTime));
+}
+async function roomMaintenanceBlock(room, session, slot) {
+  if (slot && blocked(room,slot)) return "Room closed or under scheduled maintenance.";
   if (!room.available) return "Room is marked unavailable.";
   if (room.maintenanceHold || equipmentHasFault(room)) return "Room is on maintenance hold because equipment has an unresolved fault.";
   let query = Complaint.exists({ room: room._id, status: { $ne: "Closed" } });
@@ -37,12 +47,13 @@ async function roomMaintenanceBlock(room, session) {
 async function classConflictForBooking({ roomId, date, startTime, endTime, session }) {
   const weekday = weekdayForDate(date);
   if (!weekday) return { conflict: true, invalidSchedule: true };
-  let query = CampusClass.find({ room: roomId, $or: [{ day: weekday }, { day: { $nin: weekdays } }] }).select("day startTime endTime");
+  let query = CampusClass.find({ $or:[{room:roomId,day:weekday},{room:roomId,day:{$nin:weekdays}},{"changes":{$elemMatch:{date,room:roomId}}}] }).select("room changes term day startTime endTime");
   if (session) query = query.session(session);
   const schedules = await query.lean();
-  for (const schedule of schedules) {
-    if (!weekdays.includes(schedule.day)) return { conflict: true, invalidSchedule: true };
-    if (schedule.day !== weekday) continue;
+  for (const base of schedules) {
+    if (!weekdays.includes(base.day)) return { conflict: true, invalidSchedule: true };
+    const schedule = occurrence(base,date);
+    if (!schedule || String(schedule.room) !== String(roomId)) continue;
     if (!isValidTime(schedule.startTime) || !isValidTime(schedule.endTime) || schedule.startTime >= schedule.endTime) {
       return { conflict: true, invalidSchedule: true };
     }
@@ -54,7 +65,7 @@ async function classConflictForBooking({ roomId, date, startTime, endTime, sessi
 }
 
 async function approvedBookingConflictForClass({ roomId, day, startTime, endTime, session }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = campusToday();
   let query = Booking.find({ room: roomId, status: "Approved", date: { $gte: today } })
     .select("date startTime endTime");
   if (session) query = query.session(session);
@@ -73,4 +84,4 @@ async function approvedBookingConflictForClass({ roomId, day, startTime, endTime
   return { conflict: false, invalidSchedule: false };
 }
 
-module.exports = { weekdays, weekdayForDate, isValidTime, intervalsOverlap, equipmentHasFault, roomMaintenanceBlock, classConflictForBooking, approvedBookingConflictForClass };
+module.exports = { blocked, weekdays, weekdayForDate, isValidTime, intervalsOverlap, equipmentHasFault, roomMaintenanceBlock, classConflictForBooking, approvedBookingConflictForClass };

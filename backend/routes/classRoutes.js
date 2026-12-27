@@ -5,6 +5,14 @@ const { protect, authorizeRoles } = require("../middleware/authMiddleware");
 const router = express.Router();
 
 router.use(protect);
+const calendar = require("../controllers/calendarController");
+router.post("/:id/absence",authorizeRoles("admin"),require("../controllers/facultyBlockController"));
+router.get("/availability",calendar.availability);
+router.get("/calendar",authorizeRoles("admin","faculty","student"),calendar.calendar);
+router.post("/:id/occurrences",authorizeRoles("admin","faculty"),calendar.change);
+router.route("/terms").get(authorizeRoles("admin"),require("../controllers/termController").manage)
+  .post(authorizeRoles("admin"),require("../controllers/termController").manage);
+router.post("/allocation", authorizeRoles("admin"), require("../controllers/allocationController"));
 router.get("/", authorizeRoles("admin", "faculty", "student"), classController.listClasses);
 router.get("/:id/students", authorizeRoles("admin", "faculty"), classController.listClassStudents);
 router.post("/", authorizeRoles("admin"), classController.createClass);

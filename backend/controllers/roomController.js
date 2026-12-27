@@ -9,12 +9,23 @@ const Complaint = require("../models/Complaint");
 const { runTransaction, isTransactionUnsupported, lockRoomReference } = require("../utils/transactions");
 const { recomputeRoomMaintenanceState } = require("../services/roomMaintenanceService");
 
-const allowedFields = ["name", "building", "floor", "capacity", "type", "available", "facilities"];
+const allowedFields = ["name", "building", "floor", "capacity", "type", "available", "facilities", "opens", "closes", "archived"];
 
 function roomPayload(body) {
   return Object.fromEntries(allowedFields
     .filter((field) => Object.hasOwn(body, field))
     .map((field) => [field, body[field]]));
+}
+
+function validRoom(payload,existing={}) {
+  const {name,building,capacity,floor,facilities,opens,closes,archived,available} = {...existing,...payload};
+  const {isValidTime} = require("../utils/scheduleAvailability");
+  return typeof name==="string" && typeof building==="string" &&
+    [archived,available].every(v=>v===undefined || typeof v==="boolean") &&
+    (capacity===undefined || (Number.isInteger(capacity) && capacity>0)) &&
+    (floor===undefined || ((typeof floor==="number" || typeof floor==="string") && Number.isInteger(Number(floor)))) &&
+    (facilities===undefined || (Array.isArray(facilities) && facilities.length<=100 && facilities.every(v=>typeof v==="string" && v.length<=100))) &&
+    (([opens,closes].every(v=>v===undefined || v==="")) || (isValidTime(opens) && isValidTime(closes) && opens<closes));
 }
 
 function invalidId(id) {
@@ -83,7 +94,7 @@ async function listRooms(req, res) {
     }
     if (clauses.length) filter.$and = [...(filter.$and || []), ...clauses];
     const rooms = await executeListQuery({ query: Room.find(filter)
-      .select("name building floor capacity type facilities equipment maintenanceHold available createdAt updatedAt")
+      .select("name building floor capacity type facilities equipment maintenanceHold blocks opens closes archived available createdAt updatedAt")
       .sort(sort), Model: Room, filter, pagination, res });
     return res.json(rooms);
   } catch (error) {
@@ -168,6 +179,8 @@ async function createRoom(req, res) {
   try {
     if (!hasOnlyFields(req.body, allowedFields)) return res.status(400).json({ message: "Request contains unsupported fields." });
     const payload = roomPayload(req.body);
+    if (!validRoom(payload)) return res.status(400).json({message:"Check room details and opening hours."});
+    if (payload.archived) payload.available=false;
     const duplicate = await Room.findOne({ name: payload.name, building: payload.building })
       .collation({ locale: "en", strength: 2 });
     if (duplicate) return res.status(409).json({ message: "A room with this number already exists in this building." });
@@ -186,6 +199,8 @@ async function updateRoom(req, res) {
     const room = await Room.findById(req.params.id);
     if (!room) return res.status(404).json({ message: "Room not found" });
     const payload = roomPayload(req.body);
+    if (!validRoom(payload,room.toObject())) return res.status(400).json({message:"Check room details and opening hours."});
+    if (payload.archived ?? room.archived) payload.available=false;
     const duplicate = await Room.findOne({
       name: payload.name ?? room.name,
       building: payload.building ?? room.building,
@@ -215,7 +230,7 @@ async function deleteRoom(req, res) {
       );
       if (!lock.matchedCount) return { status: 404, message: "Room not found" };
 
-      const classes = await CampusClass.countDocuments({ room: room._id }).session(session);
+      const classes = await CampusClass.countDocuments({$or:[{room:room._id},{"changes.room":room._id}]}).session(session);
       const bookings = await Booking.countDocuments({ room: room._id }).session(session);
       const maintenanceComplaints = await Complaint.countDocuments({ room: room._id }).session(session);
       const inspections = room.inspectionHistory.length || Number(room.equipment.some((item) => item.inspectedAt || item.inspectedBy));

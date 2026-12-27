@@ -59,6 +59,11 @@ const resourceEndpoints = {
   "Activity history": "/activity",
 };
 
+import CampusSearch from "./CampusSearch";
+import {Today,Board,Calendar as ScheduleCalendar} from "./Schedule";
+import Allocation from "./Allocation";
+import Blocks from "./Blocks";
+
 async function requestApi(path, token, options = {}) {
   const { withMeta = false, ...requestOptions } = options;
   const response = await fetch(`${API_URL}${path}`, {
@@ -326,6 +331,9 @@ function App() {
       window.removeEventListener("storage", clearRestoredSession);
     };
   }, []);
+  const scheduleApi = useCallback((path,options)=>requestApi(path,token,options),[token]);
+  const [revision,updateSchedule] = useState(0);
+  function refreshSchedule(){updateSchedule(n=>n+1);loadRecords(page);}
   const refreshDashboard = useCallback(async ({ afterMutation = false } = {}) => {
     if (!token) return;
     const current = dashboardRefreshRequest.current;
@@ -594,6 +602,7 @@ function App() {
       setSuccessMessage(
         `${getRecordLabel(page)} ${editingRecord ? "updated" : "created"} successfully.`,
       );
+      updateSchedule(n=>n+1);
       await loadRecords(page);
       await refreshDashboard({ afterMutation: true });
     } catch (error) {
@@ -684,6 +693,7 @@ function App() {
             </div>
           )}
 
+          {page==="Overview" && <Today api={scheduleApi} role={user?.role} navigate={navigateToPage}/>}
           {page === "Overview" ? (
             <DashboardPage dashboard={dashboard} dashboardError={dashboardError} isLoading={isDashboardLoading} onNavigate={navigateToPage} onRetry={() => refreshDashboard()} />
           ) : page === "Analytics" && user?.role === "admin" ? (
@@ -691,6 +701,17 @@ function App() {
           ) : page === "Room recommendations" ? (
             <RoomRecommendationPage token={token} />
           ) : (
+            <>
+            {page==="Classrooms" && <Board api={scheduleApi} navigate={navigateToPage} role={user?.role} revision={revision}/>}
+            {page==="Classes" && <ScheduleCalendar api={scheduleApi} role={user?.role} revision={revision} records={records} refresh={refreshSchedule}/>}
+            {page === "Classrooms" && user?.role === "admin" && (
+              <Blocks records={records} request={(id,body) => requestApi("/rooms/"+id+"/blocks", token, {method:"POST", body:JSON.stringify(body)})}
+                refresh={refreshSchedule} />
+            )}
+            {page === "Classes" && user?.role === "admin" && (
+              <Allocation api={scheduleApi} revision={revision} records={records} request={body => requestApi("/classes/allocation", token, {method:"POST", body:JSON.stringify(body)})}
+                refresh={refreshSchedule} />
+            )}
             <ResourceTable
               key={`${page}:${notificationTarget?.page === page ? notificationTarget.id : ""}`}
               page={page}
@@ -792,10 +813,11 @@ function App() {
                 } catch (error) { setErrorMessage(error.message); throw error; }
               }}
             />
+            </>
           )}
         </section>
       </main>
-      {commandOpen && <CommandDialog pages={navigationItems.map(([label]) => label)} onClose={() => setCommandOpen(false)} onNavigate={(target) => { setCommandOpen(false); navigateToPage(target); }} />}
+      {commandOpen && <CampusSearch pages={allowedFor(user.role)} api={scheduleApi} endpoints={resourceEndpoints} close={()=>setCommandOpen(false)} navigate={navigateToPage} record={navigateToNotification}/>}
 
       {isModalOpen && (
         <RecordModal
@@ -825,9 +847,8 @@ function App() {
   );
 }
 
-function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, onClose, collapsed, onToggleCollapse }) {
-  const role = user?.role || "student";
-  const allowedPages = {
+function allowedFor(role) {
+  return {
     admin: [
       "Overview",
       "Activity history",
@@ -858,7 +879,11 @@ function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, on
     student: ["Overview", "Activity history", "Classes", "Attendance", "Classrooms", "Room bookings", "Room recommendations", "Notices", "Complaints"],
     technician: ["Overview", "Activity history", "Classrooms", "Complaints"],
   }[role] || ["Overview"];
+  }
 
+function Sidebar({ activePage, dashboard, user, onNavigate, onLogout, isOpen, onClose, collapsed, onToggleCollapse }) {
+  const role = user?.role || "student";
+  const allowedPages = allowedFor(role);
   return (
     <>
     {isOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={onClose} />}
@@ -944,16 +969,7 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
     };
   }, [isAccountMenuOpen]);
 
-  useEffect(() => {
-    function focusSearch(event) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        searchInput.current?.focus();
-      }
-    }
-    window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
-  }, []);
+
 
   return (
     <header>
@@ -993,12 +1009,6 @@ function TopBar({ page, user, token, searchText, onSearch, onMenu, isSidebarOpen
       </div>
     </header>
   );
-}
-
-function CommandDialog({ pages, onClose, onNavigate }) {
-  const [query, setQuery] = useState("");
-  const matches = pages.filter((label) => label.toLowerCase().includes(query.toLowerCase()));
-  return <div className="command-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="command-dialog" role="dialog" aria-modal="true" aria-label="CampusOS search"><div className="command-search"><Search size={18}/><input autoFocus placeholder="Search pages and campus records…" value={query} onChange={(event) => setQuery(event.target.value)}/><kbd>ESC</kbd></div><p className="command-label">NAVIGATION</p><div className="command-results">{matches.map((label) => <button key={label} onClick={() => onNavigate(label)}><span>{label}</span><Command size={14}/></button>)}{!matches.length && <div className="command-empty">No matching pages</div>}</div><footer>Use <kbd>↑</kbd> <kbd>↓</kbd> to browse · <kbd>Enter</kbd> to open</footer></section></div>;
 }
 
 function NotificationBell({ token, onNavigate }) {
@@ -1692,7 +1702,7 @@ function ForecastPeriod({ period }) {
 }
 
 function RoomRecommendationPage({ token }) {
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+  const today = new Date(Date.now() + 330 * 60000)
     .toISOString()
     .slice(0, 10);
   const [criteria, setCriteria] = useState({
@@ -2708,7 +2718,7 @@ function ResourceRow({ page, record, canEdit, onEdit, onDelete, onResolve, onBoo
         <td>{record.type}</td>
         <td>{record.capacity}</td>
         <td>
-          <StatusBadge status={record.available ? "Available" : "Unavailable"} />
+          <StatusBadge status={record.archived?"Archived":record.available ? "Operational" : "Closed"} />
         </td>
         <td><StatusBadge status={record.operationalStatus || "Not inspected"} /></td>
         <td>{(Array.isArray(record.equipment) ? record.equipment : []).filter(Boolean).map((item) => <small key={item.type}>{item.type}: {item.status}</small>)}</td>
@@ -3006,7 +3016,11 @@ function getFormFields(page) {
       ["floor", "Floor"],
       ["type", "Room type"],
       ["capacity", "Capacity"],
-      ["available", "Availability"],
+      ["facilities", "Facilities (comma-separated)"],
+      ["opens", "Opening time (optional)"],
+      ["closes", "Closing time (optional)"],
+      ["available", "Operational"],
+      ["archived", "Archived"],
     ],
     Faculty: [
       ["name", "Full name"],
@@ -3213,7 +3227,7 @@ function RecordModal({ page, token, onClose, onSubmit, initialRecord }) {
         .map(([name]) => [name, formValues[name]]));
       await onSubmit({
         ...payload,
-        ...(page === "Classrooms" ? { capacity: Number(formValues.capacity) || 30 } : {}),
+        ...(page === "Classrooms" ? { capacity: Number(formValues.capacity) || 30, facilities:String(formValues.facilities||"").split(",").map(v=>v.trim()).filter(Boolean) } : {}),
       });
     } catch (error) {
       setFormError(error.message);
@@ -3349,6 +3363,10 @@ function RecordModal({ page, token, onClose, onSubmit, initialRecord }) {
                 <option value="absent">Absent</option>
                 <option value="late">Late</option>
               </select>
+            ) : name === "archived" ? (
+              <select name={name} value={formValues.archived ?? false} onChange={e=>setFormValues(v=>({...v,archived:e.target.value==="true"}))}>
+                <option value="false">Active</option><option value="true">Archive and close</option>
+              </select>
             ) : name === "available" ? (
               <select name={name} value={formValues[name] ?? true} onChange={(event) => setFormValues((values) => ({ ...values, available: event.target.value === "true" }))}>
                 <option value="true">Available</option>
@@ -3359,14 +3377,14 @@ function RecordModal({ page, token, onClose, onSubmit, initialRecord }) {
             ) : (
               <input
                 name={name}
-                required={name !== "password" || !initialRecord}
-                type={getInputType(name)}
+                required={!(["facilities","opens","closes"].includes(name)) && (name !== "password" || !initialRecord)}
+                type={["opens","closes"].includes(name)?"time":getInputType(name)}
                 value={formValues[name] ?? (name === "maxEnrollment" ? 60 : "")}
                 minLength={name === "password" ? 12 : undefined}
                 maxLength={name === "password" ? 72 : name === "purpose" ? 500 : undefined}
                 min={
                   name === "date"
-                    ? new Date().toISOString().slice(0, 10)
+                    ? new Date(Date.now()+330*60000).toISOString().slice(0, 10)
                     : name === "capacity" || name === "maxEnrollment"
                       ? 1
                       : name === "floor"

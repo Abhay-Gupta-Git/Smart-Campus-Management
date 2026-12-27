@@ -18,6 +18,10 @@ const recordActivity = require("../utils/activityLog");
 async function listFaculty(req, res) {
   try {
     const filter = { role: "faculty" };
+    if (req.query.recordId!==undefined) {
+      if (!mongoose.isObjectIdOrHexString(req.query.recordId)) return res.status(400).json({message:"Invalid faculty record."});
+      filter._id=req.query.recordId;
+    }
     const pagination = readPagination(req, res);
     if (pagination === false) return;
     const search = readSearch(req, res);

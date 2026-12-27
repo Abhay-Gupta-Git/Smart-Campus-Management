@@ -24,7 +24,7 @@ function getNoticeFilter(role) {
 
 async function getStudentDashboard(req, res) {
   const [campusClass, attendance, notices] = await Promise.all([
-    CampusClass.find({ enrolledStudents: req.user.id })
+    CampusClass.find({ enrolledStudents: req.user.id }).select("-enrolledStudents")
       .populate("faculty", "name")
       .populate("room", "name building equipment maintenanceHold")
       .sort({ day: 1, startTime: 1 }),
@@ -56,7 +56,7 @@ async function getStudentDashboard(req, res) {
 }
 
 async function getFacultyDashboard(req, res) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require("../services/calendar").today();
   const [campusClasses, bookings, notices] = await Promise.all([
     CampusClass.find({ faculty: req.user.id })
       .populate("room", "name building equipment maintenanceHold")
