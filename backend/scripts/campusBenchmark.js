@@ -43,7 +43,7 @@ module.exports=async function benchmark(call,admin,term,header){
       for(const r of [].concat(results)) assert.ok([200,201].includes(r.status),label+" "+r.status+" "+r.message);
     }
     samples.sort((a,b)=>a-b);
-    timings[label]={medianMs:+((samples[4]+samples[5])/2).toFixed(2),p95Ms:+samples[9].toFixed(2)};
+    timings[label]={medianMs:+((samples[4]+samples[5])/2).toFixed(2),p95Ms:+samples[9].toFixed(2),p99Ms:+samples[9].toFixed(2),batchesPerSecond:+(10000/samples.reduce((a,b)=>a+b)).toFixed(2),errors:0};
   }
   const date="2030-02-04";
   const slot={date,startTime:"08:00",endTime:"13:00",duration:60};
@@ -51,12 +51,22 @@ module.exports=async function benchmark(call,admin,term,header){
   await measure("availability",()=>call(admin,"classes/availability?date="+date+"&startTime=08:00&endTime=09:00"));
   await measure("adminWeek",()=>call(admin,"classes/calendar?date="+date));
   await measure("dashboard",()=>call(admin,"dashboard"));
-  await measure("globalSearch",()=>Promise.all(["rooms","classes","faculty","bookings","notices","complaints"].map(p=>call(admin,p+"?search=Fixture&limit=4&page=1"))));
+  await measure("globalSearch",()=>Promise.all(["rooms","classes","faculty","bookings","notices","complaints"].map(p=>call(admin,p+"?quick=1&search=Fixture&limit=4&page=1"))));
   await measure("allocation20",()=>call(admin,"classes/allocation",{csv}));
   await measure("extraOptions",()=>call(admin,route,{...slot,date:"2030-02-05",kind:"extra"}));
   await measure("repair",()=>call(admin,route,{...slot,kind:"move",lookAhead:7}));
+  const telemetry=[];
+  const channel=require("node:diagnostics_channel").channel("campus.booking");
+  const collect=x=>telemetry.push(x);
+  channel.subscribe(collect);
   await measure("twoParallelBookingRequests",i=>Promise.all(array(2,j=>call(admin,"bookings",{room:String(rooms[i*4+j]._id),date,startTime:"17:00",endTime:"18:00",purpose:"Lab visit"}))));
-  const report={environment:{node:process.version,platform:process.platform,mongo:(await mongoose.connection.db.admin().command({buildInfo:1})).version},syntheticAdded:{buildings:10,floors:40,rooms:120,faculty:300,students:6000,groups:240,weeklyMeetings:2400,attendance:60000,bookings:600,blocks:20},samples:10,timings};
+  channel.unsubscribe(collect);
+  const bookingMeans=Object.fromEntries(Object.keys(telemetry[0]||{}).map(k=>[k,+(telemetry.reduce((n,b)=>n+b[k],0)/telemetry.length).toFixed(2)]));
+  const explain=await Class.find({courseName:/Fixture/i}).limit(4).explain("executionStats");
+  const {totalDocsExamined,totalKeysExamined,nReturned}=explain.executionStats;
+  await measure("copilotPressure",()=>call(admin,"classes/intelligence",{text:"Room pressure 2030-02-04 08:00 to 09:00"}));
+  await measure("balanced20",()=>call(admin,"classes/allocation",{csv,profile:"Balanced"}));
+  const report={bookingMeans,courseNameProbe:{totalDocsExamined,totalKeysExamined,nReturned},environment:{node:process.version,platform:process.platform,mongo:(await mongoose.connection.db.admin().command({buildInfo:1})).version},syntheticAdded:{buildings:10,floors:40,rooms:120,faculty:300,students:6000,groups:240,weeklyMeetings:2400,attendance:60000,bookings:600,blocks:20},samples:10,timings};
   console.log(JSON.stringify(report));
-  fs.writeFileSync(path.resolve(__dirname,"../../docs/benchmark-"+(process.env.CAMPUS_BENCH==="baseline"?"baseline":"current")+".json"),JSON.stringify(report,null,2));
+  fs.writeFileSync(path.resolve(__dirname,"../../docs/benchmark-"+(["m3before","m3after","m3final","m3tuned","m3atomic","baseline"].includes(process.env.CAMPUS_BENCH)?process.env.CAMPUS_BENCH:"current")+".json"),JSON.stringify(report,null,2));
 };

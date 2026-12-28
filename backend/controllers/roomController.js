@@ -139,6 +139,7 @@ async function inspectRoom(req, res) {
         inspectedBy: req.user.id,
         inspectedAt,
       }));
+      await require("../services/infrastructure").rememberCondition(room,session);
       room.inspectionHistory.push({ equipment: inspectedEquipment, recordedAt: inspectedAt });
       room.equipment = inspectedEquipment;
       await room.save({ session });
@@ -212,9 +213,9 @@ async function updateRoom(req, res) {
       const current=await Room.findById(room._id).select("+history").session(session);
       if(!current || !validRoom(payload,current.toObject()))throw Object.assign(new Error("Room changed. Reload before editing."),{locationError:true});
       const until=require("../services/calendar").today();
-      if(!current.history.some(h=>h.until===until)){
+      if(!current.history.some(h=>h.until===until&&h.capacity!==undefined)){
         const {capacity,type,building,floor,name,archived,available,opens,closes,buildingOpens,buildingCloses,facilities}=current.toObject();
-        current.history.push({until,capacity,type,building,floor,name,archived,available,opens,closes,buildingOpens,buildingCloses,facilities});
+        current.history.push({until,floorLabel:current.floorLabel||null,capacity,type,building,floor,name,archived,available,opens,closes,buildingOpens,buildingCloses,facilities});
       }
       Object.assign(current,payload);
       if(current.archived)current.available=false;

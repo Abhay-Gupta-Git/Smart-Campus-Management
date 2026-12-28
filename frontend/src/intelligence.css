@@ -1,0 +1,27 @@
+.review{padding:13px 18px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:15px}
+.review summary{cursor:pointer;font-weight:650}
+.review .suggest{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0}
+.review button,.review input[type=date]{background:var(--canvas);color:inherit;padding:10px;border-radius:10px;border:1px solid var(--line)}
+.review button{cursor:pointer}
+.copilot .intel-heading{display:flex;align-items:center;font-weight:700;gap:8px}
+.intel{color:var(--ink);font-size:14px;line-height:1.5;min-width:0}
+.copilot{border:1px solid var(--line);background:linear-gradient(115deg,#14b89912,transparent 70%),var(--surface);padding:clamp(14px,2vw,22px);margin-bottom:18px;border-radius:18px}
+.copilot header,.copilot form,.copilot .suggest,.copilot button{display:flex;align-items:center;gap:9px}
+.copilot header{font-weight:700;flex-wrap:wrap}
+.copilot small{font-weight:500;margin-left:auto;color:var(--muted)}
+.copilot form{margin:12px 0}
+.copilot input,.copilot button,.intel-grid article{border:1px solid var(--line);border-radius:10px;padding:11px;background:var(--surface);color:inherit;font:inherit;overflow-wrap:anywhere}
+.copilot input{flex:1;min-width:0}
+.copilot button{cursor:pointer;text-align:left}
+.copilot form button,.copilot .answer>button,.copilot button[aria-pressed=true]{background:#096958;color:white;border-color:transparent}
+.copilot .suggest{flex-wrap:wrap;gap:6px}
+.copilot .suggest button{background:transparent;font-size:12px;padding:6px 10px;border-radius:24px}
+.copilot button:hover,.copilot input:focus{border-color:#17a58d}
+.copilot .answer{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.copilot .answer .intel-grid article{border-left:3px solid #27ad95}
+.copilot .answer .intel-grid button{justify-content:center}
+.intel-grid article:has(b){display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.intel-grid article:has(b) p{flex:1}
+.intel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px;margin:10px 0}
+.intel p{color:var(--muted);margin:5px 0}
+@media(max-width:520px){.copilot small{display:none}.copilot input{font-size:16px}.copilot .suggest button{min-height:36px}}

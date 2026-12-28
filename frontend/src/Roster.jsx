@@ -38,6 +38,9 @@ export default function Roster({api,role,refresh}){
       const n=Math.ceil((threshold*s.total-100*s.attended)/(100-threshold));
       return <article key={s.code}><strong>{s.code} · {s.title}</strong><h2>{(100*s.attended/s.total).toFixed(1)}%</h2>
         <span>{s.attended} of {s.total} attended</span>
+        <p>Latest first · {s.recent.join(" / ")}</p>
+        <p>{s.remaining} unmarked meetings scheduled over the next 90 days. Attending all would give {((s.attended+s.remaining)*100/(s.total+s.remaining)).toFixed(1)}%.</p>
+        {threshold>0&&threshold<100&&n>s.remaining&&<p>Target outside this 90-day window.</p>}
         {threshold<=0||threshold>100?"Enter a target from 1 to 100":100*s.attended>=threshold*s.total?"Target reached":threshold===100?"100% is unreachable with a recorded absence":n+" consecutive sessions needed"}</article>;
     })}</div>{data?.subjects.length===0&&<p>No recorded sessions yet.</p>}<p role="status">{message}</p></section>;
   return <section className="sch"><small>MEETING ROSTER</small><h2>Mark attendance</h2>

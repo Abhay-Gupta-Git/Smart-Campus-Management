@@ -5,6 +5,7 @@ import { useState } from "react";
 const template = "courseCode,section,faculty,day,startTime,endTime,capacity,type,equipment,room,students\n";
 
 export default function Allocation({request,refresh,records,api,revision}) {
+  const [profile,strategy]=useState("Balanced");
   const [term,choose]=useState("");
   const [draft,save]=useState("");
   const [replacement,replace]=useState({});
@@ -23,7 +24,7 @@ export default function Allocation({request,refresh,records,api,revision}) {
     setMessage("");
     setPreview(null);
     try {
-      const result = await request(repair ? {repair,confirmation} : {...replacement,csv,confirmation,term:term||undefined,draft:draft||undefined});
+      const result = await request(repair ? {repair,confirmation} : {...replacement,profile,csv,confirmation,term:term||undefined,draft:draft||undefined});
       if (result.published) {
         setMessage(repair ? "Classroom changed. Faculty and enrolled students notified." : "Published "+result.published+" classes. Skipped rows were left unchanged.");
         replace({});save("");refresh();
@@ -56,13 +57,20 @@ export default function Allocation({request,refresh,records,api,revision}) {
     <textarea aria-label="Weekly CSV" rows={5} style={{width:"100%",marginBlock:12}} disabled={busy} value={csv} onChange={event => edit(event.target.value)}/>
     <Simulation api={api} csv={csv} term={term} revision={revision}/>
     </>}
+    {!repair&&<label>Optimize for <select value={profile} disabled={busy} onChange={e=>{strategy(e.target.value);setPreview(null);}}>
+      {["Balanced","Capacity","Students","Faculty","Continuity","Baseline"].map(p=><option key={p}>{p}</option>)}</select></label>}
     <button className="primary" disabled={busy} onClick={() => submit()}>Preview allocations</button>
     <p role="status">{busy ? "Processing…" : message}</p>
     {preview && <>
+      {preview.candidates&&<div className="intel"><strong>Selected plan / {preview.strategy}</strong>
+        <p>Maximize ready lectures first. Compare unused seats, adjacent building changes for students and faculty, and room changes from the replaced version. Lower is better. Ties may produce identical schedules.</p>
+        <p>Balanced penalty = spare seats + 5 per student trip + 15 per faculty trip + 30 per changed room.</p>
+        <div className="intel-grid">{preview.candidates.map(c=><article key={c.name} style={c.name===preview.strategy?{borderColor:"#27ad95",background:"#27ad9512"}:undefined}><b>{c.name} / {c.count} ready</b>
+          <p>{c.waste} spare seats / {c.students} student trips / {c.faculty} faculty trips / {c.moves} moves</p>Balanced penalty {c.penalty}</article>)}</div></div>}
       {preview.before&&<article><strong>Replacing from {replacement.effective} / all prior meetings in this version will end</strong>
         {preview.before.map(c=><p key={c.id}>{c.label} / {c.slot}</p>)}<strong>Proposed schedule</strong></article>}
       <h3>{preview.count} ready · {preview.results.length-preview.count} skipped</h3>
-      <p>{preview.elapsedMs} ms to plan. Eligible rooms ranked by fewest unused seats. Only ready rows will publish.</p>
+      <p>{preview.elapsedMs} ms to plan. Room eligibility checked before ranking. Only ready rows will publish.</p>
       <ul>{preview.results.map(row => <li key={row.line}>Row {row.line} · {row.label} — {row.error ? "Skipped — "+row.error : [row.location,row.day,row.start+"-"+row.end,row.roomType,row.seats+" of "+row.roomCapacity+" seats required"].join(" / ")}</li>)}</ul>
       <button className="primary" disabled={!preview.count || busy || (preview.before && preview.count!==preview.results.length)} onClick={() => submit(preview.confirmation)}>{repair ? "Confirm room change" : "Confirm & publish "+preview.count+(preview.count===1?" assigned class":" assigned classes")}</button>
     </>}

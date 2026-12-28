@@ -59,7 +59,7 @@ async function calendar(req,res) {
         const r = data.byRoom.get(String(e.room));
         events.push({version:c.__v,date:d,id:c._id,subject:c.courseCode+" / "+(c.displaySection||c.section),title:c.courseName,
           term:c.term?.name,department:c.department,group:c.studyGroup?.code,program:c.studyGroup?.program,faculty:e.faculty,kind:active?.kind||"cancel",
-          startTime:e.startTime,endTime:e.endTime,room:r?.name,building:r?.building,
+          startTime:e.startTime,endTime:e.endTime,room:r?.name,building:r?.building,floor:r?.floor,floorLabel:r?.floorLabel,capacity:r?.capacity,historicalFields:r?.historicalFields,
           issues:active?conflicts(data,e):[]});
       }
     }
@@ -86,7 +86,8 @@ async function repairChoices(c,existing,request,session) {
         occurrence(c.toObject(),target))) continue;
     const schedule=await snapshot(target,session,range);
     const ranked=options(schedule,existing||c,request);
-    for(const slot of ranked.slice(0,lookAhead?3:12)) choices.push({...slot,date:target});
+    for(const slot of ranked.slice(0,lookAhead?3:12)) choices.push({...slot,date:target,
+      disruption:existing?{days:dates.indexOf(target),minutes:slot.distance,roomChanged:!slot.sameRoom,students:c.enrolledStudents.length}:undefined});
   }
   return choices;
 }

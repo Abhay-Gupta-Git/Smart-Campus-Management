@@ -47,14 +47,28 @@ async function roster(req,res){
 }
 async function summary(req,res){
   try{
-    const records=await Attendance.find({student:req.user.id}).select("campusClass status").populate("campusClass","courseCode courseName").lean();
+    const {today,shift}=require("../services/calendar");
+    const records=await Attendance.find({student:req.user.id}).select("campusClass status date").sort({date:-1}).populate("campusClass","courseCode courseName").lean();
+    const scheduled=await Class.find({enrolledStudents:req.user.id}).select("courseCode day term changes roomHistory").lean();
+    const marked=new Set(records.map(r=>String(r.campusClass?._id)+"/"+r.date));
+    const start=today();
     const subjects=new Map();
     for(const r of records){
       const code=r.campusClass?.courseCode||"Unassigned";
-      const item=subjects.get(code)||{code,title:r.campusClass?.courseName||"",attended:0,total:0};
+      const item=subjects.get(code)||{code,title:r.campusClass?.courseName||"",attended:0,total:0,recent:[],remaining:0};
+      if(item.recent.length<5)item.recent.push(r.status);
       item.total++;
       if(["present","late"].includes(r.status))item.attended++;
       subjects.set(code,item);
+    }
+    for(const c of scheduled){
+      const item=subjects.get(c.courseCode);
+      if(!item)continue;
+      for(let i=1;i<=90;i++){
+        const date=shift(start,i);
+        if(c.term&&date>c.term.end)break;
+        if(!marked.has(String(c._id)+"/"+date)&&occurrence(c,date))item.remaining++;
+      }
     }
     res.json({subjects:[...subjects.values()]});
   }catch(e){return respond(res,e,"Attendance summary","Unable to read summary.");}

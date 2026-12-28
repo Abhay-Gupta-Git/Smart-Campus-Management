@@ -19,6 +19,9 @@ module.exports=async function product({call,admin,faculty,student,outsider,term,
   assert.equal((await call(admin,"rooms/"+room._id,{floor:2},"PATCH")).floor,2);
   const current=(await call(admin,buildings)).buildings.find(b=>b.name===site.name);
   assert.equal((await call(admin,address,{...site,archived:true,revision:current.revision},"PATCH")).status,409);
+  const edited=await call(admin,address,{...site,revision:current.revision,floors:[...site.floors,{number:2,label:"Reading"}]},"PATCH");
+  assert.equal(edited.floors[1].label,"Reading");
+  assert.equal((await Room.findById(room._id)).floorLabel,"Reading");
   const availability=async time=>(await call(admin,"classes/availability?date=2031-01-08&startTime="+time+"&endTime=10:00")).rooms.find(r=>r.id===room._id);
   assert.equal((await availability("08:00")).status,"Closed");
   assert.equal((await availability("09:00")).status,"Free");
@@ -44,6 +47,9 @@ module.exports=async function product({call,admin,faculty,student,outsider,term,
   const sim=await call(admin,route,{...original,scenario});
   assert.equal(sim.baseline.assigned,2);
   assert.equal(sim.proposed.unallocated,2);
+  const growth=await call(admin,route,{...original,scenario:{...scenario,action:"growth",capacity:80}});
+  assert.equal(growth.shortage.assigned,0);
+  assert.equal(growth.proposed.assigned,2);
   assert.equal(await Class.countDocuments(),count);
   assert.equal((await Draft.findById(original.draft)).status,"Draft");
   assert.ok((await Room.findById(room._id)).available);
@@ -112,6 +118,18 @@ module.exports=async function product({call,admin,faculty,student,outsider,term,
   assert.equal(report.days[0].marks,2);
   assert.equal(report.days[0].attended,2);
   assert.ok(report.buildings.some(b=>b.name==="Library"&&b.teaching===120));
+  assert.ok((await call(student,"classes/intelligence",{text:"My attendance"})).items.some(x=>x.includes("CS")));
   const rollback=await save(csv);
-  assert.equal((await call(admin,route,{...rollback,replace:replacement.draft,effective:"2031-01-22"})).count,2);
+  const recovery={...rollback,replace:replacement.draft,effective:"2031-01-22"};
+  const restore=await call(admin,route,recovery);
+  assert.equal(restore.count,2);
+  const publish={...recovery,confirmation:restore.confirmation};
+  assert.equal((await call(student,route,publish)).status,403);
+  assert.equal((await call(admin,route,publish)).published,2);
+  assert.equal((await call(admin,route,publish)).status,409);
+  for(const [day,time] of [["2031-01-08","10:00"],["2031-01-15","11:00"],["2031-01-22","10:00"]]){
+    const view=await call(student,"classes/calendar?date="+day);
+    assert.ok(view.events.some(e=>e.date===day&&e.subject.includes("North")&&e.startTime===time));
+  }
+  assert.equal((await call(admin,historical)).days[0].marks,2);
 };

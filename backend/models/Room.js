@@ -27,7 +27,7 @@ const roomSchema = new mongoose.Schema(
     maintenanceHold: { type: Boolean, default: false },
     buildingId:{type:mongoose.Schema.Types.ObjectId,ref:"Building"},
     history:{type:[mongoose.Schema.Types.Mixed],select:false,default:[]},
-    buildingOpens:String,buildingCloses:String,
+    buildingOpens:String,buildingCloses:String,floorLabel:String,
     opens: String,
     closes: String,
     archived: {type:Boolean,default:false},

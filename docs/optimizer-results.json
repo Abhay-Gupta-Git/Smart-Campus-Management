@@ -1,0 +1,227 @@
+[
+  {
+    "name": "small",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 4,
+      "students": 1,
+      "faculty": 1,
+      "waste": 6,
+      "moves": 0,
+      "penalty": 26
+    },
+    "chosen": {
+      "name": "Capacity",
+      "count": 4,
+      "students": 0,
+      "faculty": 0,
+      "waste": 6,
+      "moves": 0,
+      "penalty": 6
+    },
+    "violations": 0,
+    "baselineMs": 24.566,
+    "portfolioMs": 5.738
+  },
+  {
+    "name": "dense",
+    "rows": 24,
+    "baseline": {
+      "name": "Baseline",
+      "count": 24,
+      "students": 1,
+      "faculty": 1,
+      "waste": 46,
+      "moves": 0,
+      "penalty": 66
+    },
+    "chosen": {
+      "name": "Capacity",
+      "count": 24,
+      "students": 0,
+      "faculty": 0,
+      "waste": 46,
+      "moves": 0,
+      "penalty": 46
+    },
+    "violations": 0,
+    "baselineMs": 4.357,
+    "portfolioMs": 21.875
+  },
+  {
+    "name": "too large",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "chosen": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "violations": 0,
+    "baselineMs": 0.32,
+    "portfolioMs": 0.364
+  },
+  {
+    "name": "equipment",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "chosen": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "violations": 0,
+    "baselineMs": 0.178,
+    "portfolioMs": 0.16
+  },
+  {
+    "name": "faculty",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 1,
+      "students": 1,
+      "faculty": 1,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 20
+    },
+    "chosen": {
+      "name": "Students",
+      "count": 1,
+      "students": 0,
+      "faculty": 0,
+      "waste": 2,
+      "moves": 0,
+      "penalty": 2
+    },
+    "violations": 0,
+    "baselineMs": 0.282,
+    "portfolioMs": 0.838
+  },
+  {
+    "name": "group",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 1,
+      "students": 1,
+      "faculty": 1,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 20
+    },
+    "chosen": {
+      "name": "Students",
+      "count": 1,
+      "students": 0,
+      "faculty": 0,
+      "waste": 2,
+      "moves": 0,
+      "penalty": 2
+    },
+    "violations": 0,
+    "baselineMs": 0.103,
+    "portfolioMs": 1.031
+  },
+  {
+    "name": "maintenance",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 3,
+      "students": 0,
+      "faculty": 0,
+      "waste": 6,
+      "moves": 0,
+      "penalty": 6
+    },
+    "chosen": {
+      "name": "Baseline",
+      "count": 3,
+      "students": 0,
+      "faculty": 0,
+      "waste": 6,
+      "moves": 0,
+      "penalty": 6
+    },
+    "violations": 0,
+    "baselineMs": 0.162,
+    "portfolioMs": 0.673
+  },
+  {
+    "name": "impossible",
+    "rows": 4,
+    "baseline": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "chosen": {
+      "name": "Baseline",
+      "count": 0,
+      "students": 0,
+      "faculty": 0,
+      "waste": 0,
+      "moves": 0,
+      "penalty": 0
+    },
+    "violations": 0,
+    "baselineMs": 0.032,
+    "portfolioMs": 0.355
+  },
+  {
+    "name": "university",
+    "rows": 100,
+    "baseline": {
+      "name": "Baseline",
+      "count": 100,
+      "students": 1,
+      "faculty": 1,
+      "waste": 198,
+      "moves": 0,
+      "penalty": 218
+    },
+    "chosen": {
+      "name": "Capacity",
+      "count": 100,
+      "students": 0,
+      "faculty": 0,
+      "waste": 198,
+      "moves": 0,
+      "penalty": 198
+    },
+    "violations": 0,
+    "baselineMs": 70.75,
+    "portfolioMs": 364.17
+  }
+]

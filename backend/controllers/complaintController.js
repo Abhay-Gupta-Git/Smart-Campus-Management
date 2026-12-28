@@ -123,7 +123,9 @@ async function listComplaints(req, res) {
       const regex = { $regex: escapeRegex(search), $options: "i" };
       const searchParts = ["title", "description", "category"].map((field) => ({ [field]: regex }));
       const lookups = [Room.find({ $or: [{ name: regex }, { building: regex }] }).distinct("_id")];
-      if (["admin", "faculty"].includes(req.user.role)) lookups.push(User.find({ name: regex }).distinct("_id"));
+      if (["admin", "faculty"].includes(req.user.role)) lookups.push(req.query.quick==="1"
+        ? Complaint.distinct("submittedBy",baseFilter).then(ids=>User.distinct("_id",{_id:{$in:ids},name:regex}))
+        : User.find({name:regex}).distinct("_id"));
       if (req.user.role === "admin") lookups.push(User.find({ role: "technician", name: regex }).distinct("_id"));
       const [roomIds, submitterIds = [], technicianIds = []] = await Promise.all(lookups);
       if (roomIds.length) searchParts.push({ room: { $in: roomIds } });
@@ -182,6 +184,7 @@ async function createComplaint(req, res) {
       }], { session });
 
       if (room && complaint.blocksRoom) {
+        await require("../services/infrastructure").rememberCondition(room,session);
         if (complaint.equipment) {
           const item = room.equipment.find((entry) => entry.type === complaint.equipment);
           const reportedEquipment = {
@@ -351,6 +354,7 @@ async function verifyRepair(req, res) {
         }).session(session);
         if (!otherEquipmentFault) {
           const room = await Room.findById(complaint.room).session(session);
+          if(room)await require("../services/infrastructure").rememberCondition(room,session);
           if (!room) return { status: 404, message: "Room not found." };
           const inspectedAt = new Date();
           const item = room.equipment.find((entry) => entry.type === complaint.equipment);

@@ -14,8 +14,8 @@ export default function CampusSearch({pages,api,endpoints,close,navigate,record}
     const timer=setTimeout(async()=>{
       const groups=await Promise.all(pages.filter(p=>["Classrooms","Classes","Faculty","Room bookings","Notices","Complaints"].includes(p)).map(async page=>{
         try{
-          const {data}=await api(endpoints[page]+"?limit=4&page=1&search="+encodeURIComponent(text),{signal:controller.signal,withMeta:true});
-          return data.map(r=>({page,id:r._id,label:r.courseCode?[r.courseCode,r.section,r.courseName].join(" / "):r.purpose?[r.date,r.purpose].join(" / "):r.title||[r.building,r.name].filter(Boolean).join(" / ")}));
+          const {data}=await api(endpoints[page]+"?quick=1&limit=4&page=1&search="+encodeURIComponent(text),{signal:controller.signal,withMeta:true});
+          return data.map(r=>({page,id:r._id,label:r.courseCode?[r.courseCode,r.displaySection||r.section,r.courseName].join(" / "):r.purpose?[r.date,r.purpose].join(" / "):r.title||[r.building,r.name].filter(Boolean).join(" / ")}));
         }catch{return [];}
       }));
       if(!controller.signal.aborted){show(groups.flat());wait(false);}

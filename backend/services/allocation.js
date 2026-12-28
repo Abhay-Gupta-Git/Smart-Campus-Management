@@ -39,7 +39,7 @@ function overlaps(a,b) {
   return true;
 }
 
-function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
+function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]},rank=null,variant=0) {
   const reservations=new Map();
   for(const booking of bookings){
     const key=String(booking.room);
@@ -52,7 +52,7 @@ function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
     const result = {line:r.line, label:r.courseCode+" / "+r.section};
     const fail = error => ({...result,error});
     if (r.error) return fail(r.error);
-    const subject = r.original || classes.find(c => c.courseCode === r.courseCode);
+    const subject = r.original || r.catalog || classes.find(c => c.courseCode === r.courseCode);
     if (!subject) return fail("Unknown course code");
     if (classes.some(c => c.courseCode === r.courseCode && (c.displaySection||c.section) === r.section && !c.supersededBy) ||
       rows.some(other => other !== r && other.courseCode === r.courseCode && other.section === r.section)) return fail("Duplicate course section");
@@ -89,9 +89,10 @@ function allocate(rows,{rooms,classes,users,bookings,holds,absences=[]}) {
       else if (conflicts.some(b => b.enrolledStudents.some(id => x.entry.enrolledStudents.includes(String(id))))) x.error = "Student overlap";
       else if (!x.options.length) x.error = "Rooms already scheduled";
     }
-    pending.sort((a,b) => a.options.length-b.options.length || a.line-b.line);
+    pending.sort((a,b) => a.options.length-b.options.length || (variant%2?b.line-a.line:a.line-b.line));
     const x = pending.shift();
-    const [room] = x.options.sort((a,b) => a.capacity-b.capacity || String(a._id).localeCompare(String(b._id)));
+    const scores=rank?new Map(x.options.map(r=>[r,rank(x.entry,r)])):null;
+    const [room] = x.options.sort((a,b) => (scores?scores.get(a)-scores.get(b):0) || a.capacity-b.capacity || String(a._id).localeCompare(String(b._id)));
     delete x.options;
     added=[];
     if (x.error) delete x.entry;

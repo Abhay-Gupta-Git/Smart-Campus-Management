@@ -6,8 +6,20 @@ const recordActivity = require("../utils/activityLog");
 const { createNotifications } = require("../utils/notifications");
 const { readPagination, readSearch, readSort, escapeRegex, executeListQuery } = require("../utils/pagination");
 const { isValidDateString } = require("../utils/validation");
-const { runTransaction, lockRoomReference, isTransactionUnsupported } = require("../utils/transactions");
+const { runTransaction, isTransactionUnsupported } = require("../utils/transactions");
 const { roomMaintenanceBlock, classConflictForBooking } = require("../utils/scheduleAvailability");
+
+// Serialize only same-organizer requests in this process. MongoDB locks still
+// protect all other processes and concurrent edits.
+const organizers=new Map();
+const bookingStats=require("node:diagnostics_channel").channel("campus.booking");
+async function bookingTransaction(id,work){
+  const previous=organizers.get(id);
+  const active=(previous||Promise.resolve()).catch(()=>{}).then(()=>runTransaction(work));
+  organizers.set(id,active);
+  try{return await active;}
+  finally{if(organizers.get(id)===active)organizers.delete(id);}
+}
 
 function isValidTime(time) {
   return typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
@@ -63,16 +75,21 @@ async function createBooking(req, res) {
   if (validationError) return res.status(400).json({ message: validationError });
 
   try {
-    const result = await runTransaction(async (session) => {
+    const started=performance.now();
+    let transactionStart,attempts=0,locked,checked;
+    const result = await bookingTransaction(req.user.id,async (session) => {
+      transactionStart??=performance.now();
+      attempts++;
       const userLock = await User.updateOne(
         { _id: req.user.id },
         { $inc: { referenceVersion: 1 } },
         { session },
       );
       if (!userLock.matchedCount) return { status: 401, message: "Account no longer exists." };
-      if (!await lockRoomReference(Room, req.body.room, session)) return { status: 404, message: "Room not found." };
-      const room = await Room.findById(req.body.room).session(session);
+      const room = await Room.findOneAndUpdate({_id:req.body.room},
+        {$inc:{referenceVersion:1}}, {session,new:true});
       if (!room) return { status: 404, message: "Room not found." };
+      locked=performance.now();
       const maintenanceBlock = await roomMaintenanceBlock(room, session, req.body);
       if (maintenanceBlock) return { status: 409, message: maintenanceBlock };
       const classConflict = await classConflictForBooking({ ...req.body, roomId: room._id, session });
@@ -80,6 +97,7 @@ async function createBooking(req, res) {
         ? "A class in this room has invalid schedule data; the room cannot be booked until it is corrected."
         : "This time overlaps a scheduled class in the room." };
 
+      checked=performance.now();
       const [booking] = await Booking.create([{
         requirements:{capacity:room.capacity,type:room.type,equipment:[...new Set([...room.facilities,...room.equipment.filter(e=>e.status==="Working").map(e=>e.type)])]},
         room: room._id,
@@ -90,17 +108,23 @@ async function createBooking(req, res) {
         bookedBy: req.user.id,
         status: "Pending",
       }], { session });
-      return { status: 201, booking, room };
+      await require("../models/ActivityLog").create([{actor:req.user.id,action:"Booking requested",
+        entityType:"booking",entityId:booking._id,summary:`Requested ${room.name} in ${room.building} for ${booking.date}.`}],{session});
+      const notifyStart=performance.now();
+      const admins=await User.find({role:"admin"}).select("_id").session(session).lean();
+      if(admins.length)await require("../models/Notification").insertMany(admins.map(({_id})=>({
+        recipient:_id,entityType:"booking",entityId:booking._id,targetPage:"Room bookings",
+        dedupeKey:`booking:${booking._id}:requested:${_id}`,title:"New room booking request",
+        message:`${room.name} in ${room.building} requested for ${booking.date}, ${booking.startTime}-${booking.endTime}.`
+      })),{session});
+      return {status:201,booking,room,notifyMs:performance.now()-notifyStart};
     });
-    if (result.status !== 201) return res.status(result.status).json({ message: result.message });
-    const { booking, room } = result;
-
-    await recordActivity({ actor: req.user.id, action: "Booking requested", entityType: "booking", entityId: booking._id, summary: `Requested ${room.name} in ${room.building} for ${booking.date}.` });
-    try {
-      const admins = await User.find({ role: "admin" }).select("_id").lean();
-      await createNotifications({ recipients: admins.map((admin) => admin._id), title: "New room booking request", message: `${room.name} in ${room.building} requested for ${booking.date}, ${booking.startTime}–${booking.endTime}.`, entityType: "booking", entityId: booking._id, targetPage: "Room bookings", eventId: `booking:${booking._id}:requested` });
-    } catch (error) { console.error("Booking notification recipients lookup failed:", error.name || "Error"); }
-    return res.status(201).json({ message: "Booking request submitted for approval.", booking: await populatedBooking(booking._id) });
+    if(result.status!==201)return res.status(result.status).json({message:result.message});
+    const {booking,room,notifyMs}=result;
+    if(bookingStats.hasSubscribers)bookingStats.publish({waitMs:transactionStart-started,lockMs:locked-transactionStart,
+      validationMs:checked-locked,transactionMs:performance.now()-transactionStart,notifyMs,retries:attempts-1});
+    const populated={...booking.toObject(),room:room.toObject(),bookedBy:{_id:req.user.id,name:req.user.name}};
+    return res.status(201).json({ message: "Booking request submitted for approval.", booking: populated });
   } catch (error) {
     return handleError(res, error, "Booking request failed.");
   }
@@ -161,7 +185,9 @@ async function getBookings(req, res) {
       const regex = { $regex: escapeRegex(search), $options: "i" };
       const searchParts = [{ purpose: regex }, { date: regex }, { status: regex }];
       const lookups = [Room.find({ $or: [{ name: regex }, { building: regex }] }).distinct("_id")];
-      if (req.user.role === "admin") lookups.push(User.find({ name: regex }).distinct("_id"));
+      if (req.user.role === "admin") lookups.push(req.query.quick==="1"
+        ? Booking.distinct("bookedBy").then(ids=>User.distinct("_id",{_id:{$in:ids},name:regex}))
+        : User.find({name:regex}).distinct("_id"));
       const [roomIds, userIds = []] = await Promise.all(lookups);
       if (roomIds.length) searchParts.push({ room: { $in: roomIds } });
       if (userIds.length) searchParts.push({ bookedBy: { $in: userIds } });

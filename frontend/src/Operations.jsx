@@ -99,14 +99,15 @@ export function Simulation({api,csv,term,revision}){
     <p>Compare the CSV above against a modified inventory. Neither result is published.</p>
     <fieldset disabled={busy}><div className="sch-bar">
       <select aria-label="Change to simulate" value={scenario.action} onChange={e=>patch({action:e.target.value})}>
-        <option value="disable">Close a room</option><option value="clone">Add a similar room</option><option value="capacity">Change seats</option>
+        <option value="disable">Close a room</option><option value="building">Close its building</option>
+        <option value="floor">Close its floor</option><option value="growth">Raise group size and add a matching room</option><option value="clone">Add a similar room</option><option value="capacity">Change seats</option>
         <option value="size">Raise minimum group size</option><option value="hours">Change hours</option></select>
       {scenario.action!=="size"&&<select aria-label="Simulated room" value={scenario.room} onChange={e=>patch({room:e.target.value})}>
         <option value="">Select room</option>{rooms.map(r=><option key={r.id} value={r.id}>{r.building} · {r.name} · {r.capacity}</option>)}</select>}
-      {["size","capacity","clone"].includes(scenario.action)&&<label>Seats<input type="number" min="1" max="10000" value={scenario.capacity} onChange={e=>patch({capacity:+e.target.value})}/></label>}
+      {["size","capacity","clone","growth"].includes(scenario.action)&&<label>Seats<input type="number" min="1" max="10000" value={scenario.capacity} onChange={e=>patch({capacity:+e.target.value})}/></label>}
       {scenario.action==="hours"&&["opens","closes"].map(k=><label key={k}>{k}<input type="time" value={scenario[k]} onChange={e=>patch({[k]:e.target.value})}/></label>)}
       <button onClick={run}>Run simulation</button></div></fieldset>
-    {report&&<div className="ops-choices">{["baseline","proposed"].map(k=><article key={k}><strong>{k==="baseline"?"Current inventory":"Hypothetical inventory"}</strong>
+    {report&&<div className="ops-choices">{["baseline","shortage","proposed"].filter(k=>report[k]).map(k=><article key={k}><strong>{k==="baseline"?"Current inventory":k==="shortage"?"Higher enrollment":"Hypothetical inventory"}</strong>
       <h2>{report[k].assigned} assigned · {report[k].unallocated} unresolved</h2>
       <p>Requested seat use {report[k].seatUse==null?"—":report[k].seatUse+"%"}</p>
       {report[k].failures.map(f=><p key={f.line}>Row {f.line} · {f.reason}</p>)}</article>)}</div>}

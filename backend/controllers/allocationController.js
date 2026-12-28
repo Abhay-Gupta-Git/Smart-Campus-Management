@@ -16,7 +16,7 @@ const {id,meets} = require("./termController");
 const {today} = require("../services/calendar");
 const key = crypto.randomBytes(32);
 
-async function plan(rows,session,source,scenario) {
+async function plan(rows,session,source,scenario,profile) {
   const users = await User.find({email:{$in:rows.flatMap(r => [r.faculty,...r.students])}})
     .select("email department role").session(session).lean();
   const rooms = await Room.find().select("name building type facilities equipment capacity available maintenanceHold blocks opens closes buildingOpens buildingCloses archived").session(session).lean();
@@ -33,7 +33,9 @@ async function plan(rows,session,source,scenario) {
   const original = rows[0].original;
   const excluded=new Set(source?.classes.map(c=>String(c._id))||[]);
   if(original)excluded.add(String(original._id));
+  if(source)for(const row of rows)row.catalog=source.classes.find(c=>c.courseCode===row.courseCode);
   const context={users,rooms,holds,absences,classes:classes.filter(c=>!excluded.has(String(c._id))),bookings};
+  if(profile)return require("../services/optimizer").optimize(rows,context,source,profile);
   const results=allocate(rows,context);
   if(scenario){
     const altered=require("../services/simulation")(rows,rooms,scenario);
@@ -45,7 +47,8 @@ async function plan(rows,session,source,scenario) {
         seatUse:seats?Math.round(100*assigned.reduce((n,x)=>n+x.entry.maxEnrollment,0)/seats):null,
         failures:list.filter(x=>x.error).map(x=>({line:x.line,reason:x.error}))};
     };
-    return {baseline:summarize(results),proposed:summarize(allocate(altered.rows,{...context,rooms:altered.rooms}))};
+    const shortage=scenario.action==="growth"?summarize(allocate(altered.rows,context)):undefined;
+    return {baseline:summarize(results),shortage,proposed:summarize(allocate(altered.rows,{...context,rooms:altered.rooms}))};
   }
   return results;
 }
@@ -79,6 +82,9 @@ module.exports = async function allocation(req,res) {
   if ((scenario!==undefined && (!scenario || typeof scenario!=="object" || confirmation!==undefined || repair || replace)) ||
       (replace!==undefined && (!id(replace)||!draft||!term||replace===draft)))
     return res.status(400).json({message:"Invalid publication or simulation request."});
+  const profile=req.body?.profile;
+  if(profile!==undefined&&(!require("../services/optimizer").profiles.includes(profile)||scenario||repair))
+    return res.status(400).json({message:"Invalid optimization profile."});
   const input = parse(csv);
   if (repair !== undefined ? (typeof repair !== "string" || !/^[a-f0-9]{24}$/.test(repair) || csv !== undefined) : !input)
     return res.status(400).json({message:"Use the template with 1–100 rows or select one class to move."});
@@ -120,10 +126,11 @@ module.exports = async function allocation(req,res) {
           type:original.requiredType,equipment:original.requiredEquipment || []}];
       }
       const started=performance.now();
-      const results = await plan(rows,session,source,scenario);
+      const planned = await plan(rows,session,source,scenario,profile);
+      const results=profile?planned?.results:planned;
       if(scenario&&results)return results;
       if (!results) return {message:"Correct invalid dates or weekdays in existing schedules first."};
-      const token = crypto.createHmac("sha256",key).update(JSON.stringify([req.user.id,csv,repair,term,draft,source?.before,effective,results])).digest("hex");
+      const token = crypto.createHmac("sha256",key).update(JSON.stringify([req.user.id,csv,repair,term,draft,source?.before,effective,profile,results])).digest("hex");
       const entries = results.filter(x => x.entry).map(x => x.entry);
       if (confirmation !== undefined) {
         if (!entries.length || confirmation !== token) return {message:"Preview expired or allocations changed. Preview again."};
@@ -143,7 +150,7 @@ module.exports = async function allocation(req,res) {
         await publish(entries,req.user.id,session,rows[0].original);
         return {published:entries.length};
       }
-      return {before:source?.before,confirmation:token, count:entries.length,elapsedMs:Math.round(performance.now()-started), results:results.map(({line,label,error,location,entry,roomCapacity,roomType}) => ({line,label,error,location,roomCapacity,roomType,day:entry?.day,start:entry?.startTime,end:entry?.endTime,seats:entry?.maxEnrollment}))};
+      return {candidates:planned.candidates,strategy:planned.strategy,before:source?.before,confirmation:token, count:entries.length,elapsedMs:Math.round(performance.now()-started), results:results.map(({line,label,error,location,entry,roomCapacity,roomType}) => ({line,label,error,location,roomCapacity,roomType,day:entry?.day,start:entry?.startTime,end:entry?.endTime,seats:entry?.maxEnrollment}))};
     });
     return res.status(result.message ? 409 : 200).json(result);
   } catch (error) {

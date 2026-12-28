@@ -21,6 +21,7 @@ async function attach(room,session){
   await site.save({session});
   room.building=site.name;
   room.buildingId=site._id;
+  room.floorLabel=site.floors.find(f=>f.number===room.floor)?.label;
   room.buildingOpens=site.opens;
   room.buildingCloses=site.closes;
   await room.save({session});
@@ -52,8 +53,9 @@ async function save(req,res){
     const saved=await runTransaction(async session=>{
       const site=req.params.id?await Building.findById(req.params.id).session(session):new Building();
       if(!site||(!site.isNew && site.revision!==revision))fail("Location changed. Reload the building.");
+      const labels=new Map(site.floors.map(f=>[f.number,f.label]));
       const previous=site.name||name.trim();
-      const linked=await Room.find({building:previous}).collation({locale:"en",strength:2}).session(session);
+      const linked=await Room.find({building:previous}).select("+history").collation({locale:"en",strength:2}).session(session);
       if(archived&&linked.length)fail("Move all rooms before archiving the building.");
       if(linked.some(r=>!floors.some(f=>f.number===r.floor)))fail("Move rooms off a floor before removing it.");
       if(key(previous)!==key(name)&&await Room.exists({building:name.trim()}).collation({locale:"en",strength:2}).session(session))fail("Building already exists.");
@@ -61,7 +63,16 @@ async function save(req,res){
         floors:floors.map(({number,label,access})=>({number,label,access}))});
       site.revision++;
       await site.save({session});
-      if(linked.length)await Room.updateMany({_id:{$in:linked.map(r=>r._id)}},{$set:{building:site.name,buildingKey:site.key,buildingId:site._id,buildingOpens:opens,buildingCloses:closes}},{session});
+      const until=require("../services/calendar").today();
+      const snapshots=linked.filter(r=>!r.history?.some(h=>h.until===until)).map(r=>({
+        updateOne:{filter:{_id:r._id},update:{$push:{history:{until,building:r.building,floorLabel:r.floorLabel||labels.get(r.floor)||null,
+          buildingOpens:r.buildingOpens||null,buildingCloses:r.buildingCloses||null}}}}
+      }));
+      if(snapshots.length)await Room.bulkWrite(snapshots,{session});
+      if(linked.length)await Room.bulkWrite(linked.map(r=>({updateOne:{filter:{_id:r._id},update:{$set:{
+        building:site.name,buildingKey:site.key,buildingId:site._id,buildingOpens:opens,buildingCloses:closes,
+        floorLabel:floors.find(f=>f.number===r.floor).label
+      }}}})),{session});
       await Log.create([{actor:req.user.id,action:"Building updated",entityType:"building",entityId:site._id,summary:site.name+" / "+floors.length+" floors"}],{session});
       return site;
     });

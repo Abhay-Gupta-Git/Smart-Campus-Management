@@ -63,6 +63,8 @@ import {Buildings,ReservationRepair} from "./Operations";
 import {useCampus} from "./useCampus";
 import Demand from "./Demand";
 import Roster from "./Roster";
+import Review from "./Review";
+import Intelligence from "./Intelligence";
 import CampusSearch from "./CampusSearch";
 import {Today,Board,Calendar as ScheduleCalendar} from "./Schedule";
 import Allocation from "./Allocation";
@@ -734,6 +736,8 @@ function App() {
             </div>
           )}
 
+          {page==="Overview" && <Intelligence role={user.role} api={scheduleApi} refresh={refreshSchedule}/>}
+          {page==="Overview" && user.role==="admin"&&<Review api={scheduleApi} navigate={navigateToPage}/>}
           {page==="Overview" && <Today api={scheduleApi} role={user?.role} navigate={navigateToPage}/>}
           {page === "Overview" ? (
             <DashboardPage dashboard={dashboard} dashboardError={dashboardError} isLoading={isDashboardLoading} onNavigate={navigateToPage} onRetry={() => refreshDashboard()} />

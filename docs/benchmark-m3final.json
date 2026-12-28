@@ -1,0 +1,105 @@
+{
+  "bookingMeans": {
+    "waitMs": 5.96,
+    "lockMs": 3.63,
+    "validationMs": 2.35,
+    "transactionMs": 13.84,
+    "notifyMs": 16.24,
+    "retries": 0
+  },
+  "courseNameProbe": {
+    "totalDocsExamined": 2403,
+    "totalKeysExamined": 0,
+    "nReturned": 0
+  },
+  "environment": {
+    "node": "v24.11.1",
+    "platform": "win32",
+    "mongo": "8.2.6"
+  },
+  "syntheticAdded": {
+    "buildings": 10,
+    "floors": 40,
+    "rooms": 120,
+    "faculty": 300,
+    "students": 6000,
+    "groups": 240,
+    "weeklyMeetings": 2400,
+    "attendance": 60000,
+    "bookings": 600,
+    "blocks": 20
+  },
+  "samples": 10,
+  "timings": {
+    "availability": {
+      "medianMs": 20.06,
+      "p95Ms": 33.26,
+      "p99Ms": 33.26,
+      "batchesPerSecond": 45.18,
+      "errors": 0
+    },
+    "adminWeek": {
+      "medianMs": 196.92,
+      "p95Ms": 283.82,
+      "p99Ms": 283.82,
+      "batchesPerSecond": 4.7,
+      "errors": 0
+    },
+    "dashboard": {
+      "medianMs": 26.01,
+      "p95Ms": 27.27,
+      "p99Ms": 27.27,
+      "batchesPerSecond": 38.65,
+      "errors": 0
+    },
+    "globalSearch": {
+      "medianMs": 39.74,
+      "p95Ms": 55.73,
+      "p99Ms": 55.73,
+      "batchesPerSecond": 23.6,
+      "errors": 0
+    },
+    "allocation20": {
+      "medianMs": 46.97,
+      "p95Ms": 62.76,
+      "p99Ms": 62.76,
+      "batchesPerSecond": 20.27,
+      "errors": 0
+    },
+    "extraOptions": {
+      "medianMs": 78.17,
+      "p95Ms": 94.87,
+      "p99Ms": 94.87,
+      "batchesPerSecond": 12.12,
+      "errors": 0
+    },
+    "repair": {
+      "medianMs": 155.59,
+      "p95Ms": 170.83,
+      "p99Ms": 170.83,
+      "batchesPerSecond": 6.55,
+      "errors": 0
+    },
+    "twoParallelBookingRequests": {
+      "medianMs": 46.72,
+      "p95Ms": 62.07,
+      "p99Ms": 62.07,
+      "batchesPerSecond": 20.8,
+      "errors": 0
+    },
+    "copilotPressure": {
+      "medianMs": 14.84,
+      "p95Ms": 21.41,
+      "p99Ms": 21.41,
+      "batchesPerSecond": 62.25,
+      "errors": 0
+    },
+    "balanced20": {
+      "medianMs": 178.71,
+      "p95Ms": 205.1,
+      "p99Ms": 205.1,
+      "batchesPerSecond": 5.47,
+      "errors": 0
+    }
+  }
+}

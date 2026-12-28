@@ -5,6 +5,8 @@ const { protect, authorizeRoles } = require("../middleware/authMiddleware");
 const router = express.Router();
 
 router.use(protect);
+router.post("/review",authorizeRoles("admin"),require("../middleware/rateLimit").createRateLimiter({windowMs:60000,limit:20,message:"Pause before the next review."}),require("../controllers/reviewController"));
+router.post("/intelligence",require("../middleware/rateLimit").createRateLimiter({windowMs:60000,limit:90,message:"Please pause before asking again."}),require("../controllers/intelligence"));
 router.post("/:id/substitute",authorizeRoles("admin"),require("../controllers/repairController").substitute);
 const calendar = require("../controllers/calendarController");
 router.post("/:id/absence",authorizeRoles("admin"),require("../controllers/facultyBlockController"));

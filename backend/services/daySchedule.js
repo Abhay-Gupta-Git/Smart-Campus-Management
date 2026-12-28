@@ -6,7 +6,7 @@ const {onDate,dayEvents,minutes,clock,teaches} = require("./calendar");
 const {intervalsOverlap,equipmentHasFault} = require("../utils/scheduleAvailability");
 
 async function loadRange(dates,session) {
-  const rooms = await Room.find().select("building name type floor capacity equipment facilities maintenanceHold available history blocks archived opens closes buildingOpens buildingCloses").sort({building:1,floor:1,name:1}).session(session).lean();
+  const rooms = await Room.find().select("building name type floor floorLabel capacity equipment facilities maintenanceHold available history blocks archived opens closes buildingOpens buildingCloses").sort({building:1,floor:1,name:1}).session(session).lean();
   const holds = new Set((await Complaint.distinct("room",{blocksRoom:{$ne:false},status:{$ne:"Closed"}}).session(session)).map(String));
   const classes = await Class.find({$or:dates.flatMap(date=>onDate(date).$or)}).session(session).lean();
   const bookings = await Booking.find({date:{$in:dates},status:"Approved"}).select("date room startTime endTime").session(session).lean();
@@ -18,17 +18,16 @@ async function snapshot(date,session,range) {
   const events = dayEvents(classes,date);
   const byRoom = new Map();
   for (const item of rooms) {
-    const previous=item.history?.find(h=>date<h.until);
-    const room=previous?{...item,...previous}:item;
+    const room=require("./infrastructure").asOf(item,date);
     const key = String(room._id);
     const restrictions = (room.blocks || []).filter(b => !b.cancelledAt && b.date === date).map(b => ({...b,status:"Maintenance"}));
     if (room.buildingOpens) restrictions.push({startTime:"00:00",endTime:room.buildingOpens,status:"Closed"});
     if (room.buildingCloses) restrictions.push({startTime:room.buildingCloses,endTime:"24:00",status:"Closed"});
     if (room.opens) restrictions.push({startTime:"00:00",endTime:room.opens,status:"Closed"});
     if (room.closes) restrictions.push({startTime:room.closes,endTime:"24:00",status:"Closed"});
-    if (!room.available || room.archived || holds.has(key) || room.maintenanceHold || equipmentHasFault(room))
+    if (!room.available || room.archived || (!room.conditionRecorded&&holds.has(key)) || room.maintenanceHold || equipmentHasFault(room))
       restrictions.push({startTime:"00:00",endTime:"24:00",status:room.available?"Maintenance":"Closed"});
-    byRoom.set(key,{id:key,name:room.name,building:room.building,floor:room.floor,capacity:room.capacity,type:room.type,
+    byRoom.set(key,{id:key,name:room.name,building:room.building,floor:room.floor,floorLabel:room.floorLabel,historicalFields:room.historicalFields,capacity:room.capacity,type:room.type,
       equipment:[...new Set([...(room.facilities||[]),...(room.equipment||[]).filter(e=>e.status==="Working").map(e=>e.type)])],
       periods:restrictions});
   }

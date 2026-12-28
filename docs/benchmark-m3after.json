@@ -1,0 +1,78 @@
+{
+  "environment": {
+    "node": "v24.11.1",
+    "platform": "win32",
+    "mongo": "8.2.6"
+  },
+  "syntheticAdded": {
+    "buildings": 10,
+    "floors": 40,
+    "rooms": 120,
+    "faculty": 300,
+    "students": 6000,
+    "groups": 240,
+    "weeklyMeetings": 2400,
+    "attendance": 60000,
+    "bookings": 600,
+    "blocks": 20
+  },
+  "samples": 10,
+  "timings": {
+    "availability": {
+      "medianMs": 21.08,
+      "p95Ms": 28.34,
+      "p99Ms": 28.34,
+      "batchesPerSecond": 44.62,
+      "errors": 0
+    },
+    "adminWeek": {
+      "medianMs": 192.76,
+      "p95Ms": 314.59,
+      "p99Ms": 314.59,
+      "batchesPerSecond": 4.61,
+      "errors": 0
+    },
+    "dashboard": {
+      "medianMs": 25.82,
+      "p95Ms": 27.62,
+      "p99Ms": 27.62,
+      "batchesPerSecond": 38.64,
+      "errors": 0
+    },
+    "globalSearch": {
+      "medianMs": 42.81,
+      "p95Ms": 58.35,
+      "p99Ms": 58.35,
+      "batchesPerSecond": 22.87,
+      "errors": 0
+    },
+    "allocation20": {
+      "medianMs": 47.3,
+      "p95Ms": 76.91,
+      "p99Ms": 76.91,
+      "batchesPerSecond": 18.96,
+      "errors": 0
+    },
+    "extraOptions": {
+      "medianMs": 77.98,
+      "p95Ms": 94.94,
+      "p99Ms": 94.94,
+      "batchesPerSecond": 12.53,
+      "errors": 0
+    },
+    "repair": {
+      "medianMs": 148.5,
+      "p95Ms": 170.15,
+      "p99Ms": 170.15,
+      "batchesPerSecond": 6.67,
+      "errors": 0
+    },
+    "twoParallelBookingRequests": {
+      "medianMs": 62.03,
+      "p95Ms": 63.96,
+      "p99Ms": 63.96,
+      "batchesPerSecond": 16.06,
+      "errors": 0
+    }
+  }
+}

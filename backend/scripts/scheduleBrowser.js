@@ -100,7 +100,39 @@ module.exports=async function browser(t,dir,host,origin,users) {
     await until("!!document.querySelector('.navitem')");
     await page("Overview");
     await shot(user.role+"-overview");
+    await click(".intel form button");
+    await until("!!document.querySelector('.intel .answer')");
+    await shot("copilot-"+user.role);
+    if(user.role==="faculty"){
+      await fill(".intel form input","Extra lecture 2030-01-28 between 13:00 and 15:00");
+      await click(".intel form button");
+      await press("CS / Winter");
+      await until("!!document.querySelector('.intel .answer button[aria-pressed]')");
+      await click(".intel .answer button[aria-pressed]");
+      await until("!!document.querySelector('.intel .answer>button')");
+      await shot("copilot-confirm");
+      await press("Confirm extra lecture");
+      await until("document.querySelector('.intel').innerText.includes('Extra lecture scheduled')");
+    }
+    if(user.role==="student"){
+      await fill(".intel form input","My timetable 2030-01-28");
+      await click(".intel form button");
+      await until("document.querySelector('.intel').innerText.includes('13:00 - 14:00 / CS')");
+      await shot("copilot-enrolled");
+      await page("Attendance");
+      await until("document.body.innerText.includes('unmarked meetings')");
+      await shot("attendance-plan");
+      await page("Overview");
+    }
     if(user.role==="admin"){
+      await fill(".intel form input","Find a laboratory for 25 students 2030-01-09 between 09:00 and 10:00");
+      await click(".intel form button");
+      await until("document.querySelector('.intel').innerText.includes('suitable rooms')");
+      await shot("copilot-rooms");
+      await click(".review summary");
+      await press("Run review");
+      await until("document.querySelector('.review').innerText.includes('recent checks')");
+      await shot("operations-review");
       for(const label of ["Activity history","Analytics","Students","Faculty","Technicians","Attendance","Room bookings","Room recommendations","Notices","Complaints"]){
         await page(label);
         await until("!!document.querySelector('.pageheading h1')");
@@ -132,6 +164,9 @@ module.exports=async function browser(t,dir,host,origin,users) {
         await until("document.querySelector('details.sch').innerText.includes('1 ready')");
         await evaluate("document.querySelector('details.sch').scrollIntoView()");
         await shot("allocation-preview");
+        await until("!!document.querySelector('.intel-grid')");
+        await evaluate("document.querySelector('.intel-grid').scrollIntoView({block:'center'})");
+        await shot("strategy-comparison");
         await press("Confirm & publish");
         await until("document.querySelector('details.sch').innerText.includes('Published 1')");
         await fill(".sch input[type=date]","2030-01-29");

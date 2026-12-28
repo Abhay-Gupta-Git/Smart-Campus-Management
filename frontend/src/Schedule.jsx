@@ -223,7 +223,7 @@ export function Calendar({api,role,records,revision,refresh}){
       <strong>{new Date(d+"T00:00Z").toLocaleDateString("en-GB",{timeZone:"UTC",weekday:"short",day:"numeric",month:"short"})}</strong>
       {visible.filter(e=>e.date===d).map(e=><article key={e.id} draggable={role==="admin"&&e.kind!=="cancel"&&e.date>=ist().slice(0,10)}
         onDragStart={ev=>{ev.dataTransfer.setData("text/plain",e.id);dragging(e);}} onDragEnd={()=>dragging(null)} aria-current={e.date===ist().slice(0,10)&&e.startTime<=ist().slice(11,16)&&e.endTime>ist().slice(11,16)&&e.kind!=="cancel"?"time":undefined} className={e.issues.length?"problem":e.kind}>
-        <b>{e.startTime}–{e.endTime}</b><strong>{e.subject}</strong>{e.title}<p>{e.faculty}</p>{e.building} · {e.room}
+        <b>{e.startTime}–{e.endTime}</b><strong>{e.subject}</strong>{e.title}<p>{e.faculty}</p>{e.building} · {e.room}{e.historicalFields&&<small>Recorded changes / {e.floorLabel||"Floor "+e.floor} / {e.capacity} seats</small>}
         <p>{e.kind==="substitute"?"Substitute":e.kind==="cancel"?"Cancelled":e.kind==="move"?"Rescheduled":e.kind==="extra"?"Extra lecture":""}</p>
         <strong>{e.issues.join(" · ")}</strong>
         {e.kind!=="cancel" && d>=ist().slice(0,10) && <>
@@ -260,7 +260,7 @@ export function Calendar({api,role,records,revision,refresh}){
       {proposal?.impact&&<p>Review {proposal.impact.lectures.length} affected lectures · {proposal.impact.lectures.map(l=>l.subject+" "+l.start).join(", ")}. Use calendar alternatives to move each affected lecture.</p>}
       {edit.destination&&<p>Proposed destination {edit.destination}. Find slots to validate the move before confirming.</p>}
       {proposal?.choices&&edit.destination&&!proposal.choices.some(c=>c.date===edit.destination)&&<p>No suitable opening on that date. Other available dates are shown below.</p>}
-      <div className="ops-choices">{proposal?.choices?.slice().sort((a,b)=>Number(b.date===edit.destination)-Number(a.date===edit.destination)).map(c=><button key={c.date+c.startTime+c.room} onClick={()=>apply(c)}>Confirm {edit.lookAhead?c.date+' ':''}{c.startTime}–{c.endTime} · {c.label} · {c.capacity} seats</button>)}</div>
+      <div className="ops-choices">{proposal?.choices?.slice().sort((a,b)=>Number(b.date===edit.destination)-Number(a.date===edit.destination)).map(c=><button key={c.date+c.startTime+c.room} onClick={()=>apply(c)}>Confirm {edit.lookAhead?c.date+' ':''}{c.startTime}–{c.endTime} · {c.label} · {c.capacity} seats{c.disruption&&<small> +{c.disruption.days} days / {c.disruption.minutes} min shift / {c.disruption.roomChanged?"new room":"same room"} / {c.disruption.students} students</small>}</button>)}</div>
     </fieldset>}
     <p role="status">{message}</p>
   </section>;

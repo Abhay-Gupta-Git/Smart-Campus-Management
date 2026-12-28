@@ -213,6 +213,9 @@ async function listClasses(req, res) {
     if (req.query.includeStudents !== undefined && !["true", "false"].includes(req.query.includeStudents)) return res.status(400).json({ message: "includeStudents must be true or false." });
     const includeStudents = req.user.role !== "student" && req.query.includeStudents !== "false";
     const query = CampusClass.find(filter).sort(sort);
+    if (req.query.quick==="1"&&pagination?.limit<=4){
+      return res.json(await query.select("courseName courseCode section displaySection").limit(pagination.limit).lean());
+    }
     if (req.user.role==="student") query.select("-enrolledStudents");
     const classes = await executeListQuery({ query: includeStudents ? classPopulation(query, req.user.role === "admin") : query.populate("faculty", "name department").populate("room", "name building capacity type equipment maintenanceHold"), Model: CampusClass, filter, pagination, res });
 

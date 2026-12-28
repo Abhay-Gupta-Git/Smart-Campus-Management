@@ -51,6 +51,8 @@ function readSort(req, res, allowedFields, defaultField, defaultDirection = "asc
 async function executeListQuery({ query, Model, filter, pagination, res }) {
   if (pagination === false) return null;
   if (!pagination) return query;
+  if (res.req?.query?.quick === "1" && pagination.page===1 && pagination.limit<=4)
+    return query.limit(pagination.limit);
   const [items, total] = await Promise.all([
     query.skip(pagination.skip).limit(pagination.limit),
     Model.countDocuments(filter),

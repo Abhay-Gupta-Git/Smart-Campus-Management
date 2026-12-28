@@ -1,5 +1,7 @@
 # CampusOS Backend API Reference
 
+See [Mission 03 contracts](MISSION03.md#api-and-authorization) for Copilot, operations review, quick search, allocation profiles, scenario comparison and attendance planning.
+
 ## Mission 02 scheduling additions
 
 All paths below start with /api and require a bearer token. Dates use YYYY-MM-DD and clock times use HH:mm in campus time (India). Refresh after HTTP 409 and review the new proposal before retrying. See [workflow and evidence](MISSION02.md).

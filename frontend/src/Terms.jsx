@@ -45,6 +45,7 @@ export default function Terms({draft,replacement,replace,api,term,choose,csv,res
       {data.drafts.map(d=><option key={d._id} value={d._id}>{d.status} · {new Date(d.createdAt).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})} IST · {d._id.slice(-5)}</option>)}
     </select>
     {term&&<button onClick={()=>window.confirm("Close this term to new imports? Published classes remain scheduled.")&&send({archive:term})}>Archive term</button>}</div>
+    {data.drafts.some(d=>d.status==="Superseded")&&<p>Restore a timetable by loading a superseded version, saving a new draft and replacing the active publication. Choose an effective date and review the changes before confirming.</p>}
     {draft&&<div className="sch-bar"><label>Publication scope<select value={replacement.replace||""} onChange={e=>replace(e.target.value?{replace:e.target.value}:{})}>
       <option value="">Add meetings</option>
       {data.drafts.filter(d=>d.term===term&&d.status==="Published").map(d=><option value={d._id} key={d._id}>Replace {d._id.slice(-5)} / {d.effective||"legacy"}</option>)}

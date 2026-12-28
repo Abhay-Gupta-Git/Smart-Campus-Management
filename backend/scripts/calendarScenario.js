@@ -45,6 +45,9 @@ module.exports = async function scenario(t,dir,users,header,row) {
   const diff=await call(admin,"classes/terms",{compare:draft._id,csv:input.csv.replace("Tuesday","Wednesday")});
   assert.equal(diff.changes[0].kind,"Moved");
   input.draft=draft._id;
+  const advanced=await call(admin,"classes/allocation",{...input,profile:"Balanced"});
+  assert.equal(advanced.candidates.length,6);
+  assert.ok(advanced.count>=advanced.candidates[0].count);
   const plan=await call(admin,"classes/allocation",input);
   assert.equal(plan.count,1,JSON.stringify(plan));
   assert.equal(await Class.countDocuments({section:"Winter"}),0);
@@ -68,7 +71,17 @@ module.exports = async function scenario(t,dir,users,header,row) {
   const extra={kind:"extra",date:"2030-01-09",startTime:"09:00",endTime:"13:00",duration:60};
   assert.equal((await call(outsider,route,extra)).status,403);
   assert.equal((await call(student,route,extra)).status,403);
-  const search=await call(faculty,route,extra);
+  const tool="classes/intelligence";
+  const query={text:"Extra lecture 2030-01-09 between 09:00 and 13:00",classId:c.id};
+  assert.equal((await call(student,tool,query)).status,403);
+  assert.equal((await call(outsider,tool,query)).status,403);
+  assert.equal((await call(admin,tool,{...query,choice:{}})).status,400);
+  assert.equal((await call(tech,tool,{text:"My calendar"})).status,403);
+  assert.equal((await call(student,tool,{text:"Room pressure"})).status,403);
+  assert.ok((await call(admin,tool,{text:"Room pressure"})).items.length);
+  const roomQuery=await call(student,tool,{text:"Find a laboratory for 25 students on 2030-01-09 between 9 AM and 10 AM"});
+  assert.ok(roomQuery.items.length,JSON.stringify(roomQuery));
+  const search=await call(faculty,tool,query);
   assert.ok(search.choices?.length,JSON.stringify(search));
   const choice=search.choices[0];
   const confirm={...extra,choice,version:search.version};
@@ -92,9 +105,18 @@ module.exports = async function scenario(t,dir,users,header,row) {
   const {impact}=await call(admin,endpoint,block);
   assert.equal(impact.classes[0]._id,c.id);
   assert.ok((await call(admin,endpoint,{...block,confirm:JSON.stringify(impact)})).saved);
+  const review="classes/review",rules={date:block.date,notify:true};
+  assert.equal((await call(student,review,rules)).status,403);
+  for(let i=0;i<2;i++){
+    const report=await call(admin,review,rules);
+    assert.ok(report.findings?.some(f=>f.key==="class"+c.id),JSON.stringify(report));
+  }
+  assert.equal(await Notification.countDocuments({recipient:admin.id,title:"Campus review for "+block.date}),1);
   const move={...extra,date:block.date,kind:"move"};
   const immediate=await call(admin,route,move);
   assert.equal(immediate.choices[0].startTime,"10:00");
+  assert.equal(immediate.choices[0].disruption.minutes,0);
+  assert.equal(immediate.choices[0].disruption.roomChanged,true);
   assert.equal(immediate.choices[0].room,inventory[2]._id);
   assert.equal((await call(admin,"rooms/"+inventory[2]._id,{capacity:20},"PATCH")).status,200);
   const alternatives=await call(admin,route,move);
@@ -104,6 +126,7 @@ module.exports = async function scenario(t,dir,users,header,row) {
   assert.equal(earlier.metrics.maintenance,60);
   assert.ok((await call(admin,route,{...move,choice:selected,version:alternatives.version})).saved);
   assert.equal(await status(move.date,selected),"Class");
+  assert.ok((await call(admin,review,rules)).resolved>=1);
   assert.equal(await status(move.date,{room:String(c.room),startTime:"10:00",endTime:"11:00"}),"Maintenance");
   for (const user of [faculty,student]) {
     const e=(await call(user,calendar)).events.find(x=>x.id===c.id&&x.date===move.date);
@@ -135,6 +158,7 @@ module.exports = async function scenario(t,dir,users,header,row) {
   const repair={...move,date:absence.date,startTime:"10:00",endTime:"11:00",lookAhead:7};
   const cross=await call(admin,route,repair);
   assert.equal(cross.choices[0].date,"2030-01-23");
+  assert.equal(cross.choices[0].disruption.days,1);
   assert.ok(!cross.choices.some(slot=>slot.date==="2030-01-29"));
   const commit={...repair,choice:cross.choices[0],version:cross.version};
   assert.equal((await call(faculty,route,commit)).status,403);
@@ -186,6 +210,16 @@ module.exports = async function scenario(t,dir,users,header,row) {
     }finally{clearTimeout(timeout);ctrl.abort();}
   });
   if (!process.env.CAMPUS_BENCH)await t.test("Buildings, simulation isolation, two meetings and effective publication replacement",()=>require("./productScenario")({call,admin,faculty,student,outsider,term,header,row}));
+  if(!process.env.CAMPUS_BENCH){
+    const Complaint=require("../models/Complaint");
+    await Complaint.create(["Low","Urgent","High"].map((priority,i)=>({priority,submittedBy:student.id,
+      title:["Paint","Broken fan","Other assignment"][i],description:"Fixture for ranking",room:inventory[1]._id,
+      blocksRoom:false,assignedTo:i===2?null:tech.id})));
+    const queue=await call(tech,tool,{text:"Maintenance priority 2030-01-08"});
+    assert.equal(queue.items.length,2);
+    assert.match(queue.items[0],/Broken fan/);
+    assert.ok(!(await call(student,tool,{text:"My timetable 2030-01-08"})).items.some(s=>s.includes("@")));
+  }
   if (process.env.CAMPUS_BENCH) await require("./campusBenchmark")(call,admin,created._id,header);
   if (process.env.CAMPUS_BROWSER==="1") await require("./scheduleBrowser")(t,dir,host,origin,[admin,faculty,student,tech]);
 };
